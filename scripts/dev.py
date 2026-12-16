@@ -4,6 +4,9 @@ Backend port: 8000 by default. If Windows reports "WinError 10013" (port reserve
 BACKEND_PORT=8100 in backend/.env; the frontend and Gmail redirect follow it automatically.
 Add http://localhost:<port>/v1/email/gmail/callback to your Google OAuth client if you change it.
 
+By default the frontend is built once and served as static files, so the page never reloads by itself while you test.
+Add --hmr to use the live-reload dev server instead when you are editing the frontend (it reloads the page when the tab was in the background).
+
 Settings come from backend/.env if it exists (KEY=value per line), for example:
     LLM_API_KEY=...
     LLM_MODEL=...
@@ -50,11 +53,17 @@ def main():
     env.setdefault("AUTH_MODE", "local")
     env.setdefault("GOOGLE_REDIRECT_URI", f"http://localhost:{port}/v1/email/gmail/callback")
     env.setdefault("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    hmr = "--hmr" in sys.argv
+    frontend_env = {**env, "VITE_API_URL": f"http://localhost:{port}"}
+    if not hmr:
+        print("Building the frontend (add --hmr for the live-reload dev server)...", flush=True)
+        if subprocess.run([NPM, "run", "build"], cwd=ROOT / "frontend", env=frontend_env).returncode != 0:
+            sys.exit("The frontend build failed. Run  python scripts/setup.py  and try again.")
     processes = [
         ("backend", subprocess.Popen([str(PYTHON), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", port, "--reload"],
                                      cwd=BACKEND, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")),
-        ("frontend", subprocess.Popen([NPM, "run", "dev", "--", "--port", "5173", "--strictPort"],
-                                      cwd=ROOT / "frontend", env={**env, "VITE_API_URL": f"http://localhost:{port}"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")),
+        ("frontend", subprocess.Popen([NPM, "run", "dev" if hmr else "preview", "--", "--port", "5173", "--strictPort"],
+                                      cwd=ROOT / "frontend", env=frontend_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")),
     ]
     for label, process in processes:
         threading.Thread(target=stream, args=(label, process), daemon=True).start()

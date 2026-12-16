@@ -32,7 +32,8 @@ Requirements: Python 3.11+, Node.js 20+, and Chrome or Edge.
 
 ```bash
 python scripts/setup.py     # once: backend virtualenv + frontend packages
-python scripts/dev.py       # starts backend :8000 and frontend :5173
+python scripts/dev.py       # builds the frontend, then starts backend :8000 and frontend :5173
+                            # (add --hmr for the live-reload dev server when editing the frontend)
 ```
 
 Open http://localhost:5173. You land on the home page; opening any feature sends you to the sign-in page.
