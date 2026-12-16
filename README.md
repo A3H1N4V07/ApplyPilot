@@ -42,6 +42,8 @@ Open http://localhost:5173. You land on the home page; opening any feature sends
 
 Pages: `/` home, `/login`, `/dashboard`, the four agents (`/jobs`, `/forms`, `/email`, `/answers`), and the profile menu in the top-right corner: **Profile**, **Résumé** and **Templates** (`/account/...`). Templates holds one email template per role (AI/ML, Backend, Frontend, Full Stack). The email agent uses the matching one and fills `{{company}}` and `{{role}}` from what you type when sending.
 
+Google Forms with several sections work automatically: the agent fills a section, clicks Next, scans the new section and repeats. A required file-upload question (for example "Resume") is filled by attaching your saved résumé through Google's picker. If that fails it says so and you attach the file in the form tab, then click **Fill and continue**. Google makes people sign in before uploading files, so be signed in to Google in this browser first.
+
 When you are signed in with Google, the Google Forms agent opens `docs.google.com` form links as that account (`authuser`). It still relies on your browser being signed in to that account; `forms.gle` short links open in whichever account the browser picks.
 
 ### 1. Load the browser extension

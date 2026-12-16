@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, Field, message, Planned } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
@@ -42,6 +42,14 @@ export default function GoogleForms() {
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const [manualDone, setManualDone] = useState(false);
   const log = (step: string) => setActivity(old => [...old, step]);
+  const attachment = useRef<unknown>(null);
+  /* The résumé file is only fetched when a section has a file-upload question. */
+  const attachmentFor = async (questions: Question[]) => {
+    if (!questions.some(q => q.type === "file") || !resume?.has_resume) return null;
+    attachment.current ||= await api("/v1/resume/file-base64");
+    return attachment.current;
+  };
+  const filled = (result: { problems?: string[] }) => { if (result.problems?.length) log("Could not attach automatically: " + result.problems.join("; ")); };
   const withAccount = (value: string) => (config?.mode === "google" && user?.email ? accountUrl(value, user.email) : value);
 
   const answersFor = (questions: Question[], from: Record<string, Value>) => questions.flatMap(q =>
@@ -57,7 +65,8 @@ export default function GoogleForms() {
       const planned = Object.fromEntries(plan.answers.map(a => [a.id, a.value]));
       setValues(old => ({ ...old, ...planned }));
       setStatuses(old => ({ ...old, ...Object.fromEntries(plan.answers.map(a => [a.id, a.status])) }));
-      await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, planned).filter(a => !section.questions.find(q => q.id === a.id)?.declaration) });
+      const done = await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, planned).filter(a => !section.questions.find(q => q.id === a.id)?.declaration), attachment: await attachmentFor(section.questions) });
+      filled(done);
       const next = await extension("advance");
       if (next.status === "needs_input") { setStuck({ section, missing: next.missing || [] }); return; }
       if (next.status === "final") {
@@ -77,7 +86,7 @@ export default function GoogleForms() {
   const start = () => run(async () => {
     setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({});
     const ping = await extension("ping");
-    if ((ping.protocol || 0) < 3) throw Error("Your ApplyPilot extension is outdated. Reload it in chrome://extensions and refresh this page.");
+    if ((ping.protocol || 0) < 4) throw Error("Your ApplyPilot extension is outdated. Reload it in chrome://extensions and refresh this page.");
     const opened = await extension("open", { url: withAccount(url.trim()) });
     log("Opened the form in your signed-in browser");
     if (opened.needs_sign_in) { setNote("Sign in to Google in the form tab, return to the form, then select Continue scan."); return; }
@@ -87,7 +96,7 @@ export default function GoogleForms() {
   const continueStuck = () => run(async () => {
     if (!stuck) return;
     const { section } = stuck;
-    await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, values), confirm_declarations: true });
+    filled(await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, values), confirm_declarations: true, attachment: await attachmentFor(section.questions) }));
     const next = await extension("advance");
     if (next.status === "needs_input") { setStuck({ section, missing: next.missing || [] }); setNote("Google did not move on. Complete the required items."); return; }
     setStuck(null);
@@ -108,7 +117,7 @@ export default function GoogleForms() {
     if (submitted.status === "submitted") setSections([]);
   });
 
-  const editor = (q: Question) => <FieldEditor key={q.id} field={q} value={values[q.id]} status={statuses[q.id]} hasResume={false}
+  const editor = (q: Question) => <FieldEditor key={q.id} field={q} value={values[q.id]} status={statuses[q.id]} hasResume={!!resume?.has_resume}
     onChange={value => setValues(old => ({ ...old, [q.id]: value }))} />;
 
   return <AgentPage id="forms" description="Paste a Google Form link. The agent walks every section in your own browser session, fills answers from your résumé, and submits after one review.">
