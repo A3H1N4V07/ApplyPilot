@@ -20,11 +20,11 @@ def main():
         parser.error("--origin must be one exact HTTPS origin without a path or trailing slash")
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
     manifest["externally_connectable"]["matches"].append(args.origin + "/*")
-    manifest["content_scripts"][1]["matches"].append(args.origin + "/*")
+    next(c for c in manifest["content_scripts"] if "bridge.js" in c["js"])["matches"].append(args.origin + "/*")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(args.output, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
-        for name in ("background.js", "content.js", "jobs.js", "bridge.js"):
+        for name in ("background.js", "content.js", "jobs.js", "bridge.js", "picker.js"):
             archive.write(ROOT / name, name)
     print(args.output)
 

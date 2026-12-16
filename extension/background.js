@@ -79,7 +79,7 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 3, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 4, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
   if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");
@@ -102,11 +102,13 @@ async function handle(message) {
   }
   if (action === "fill") {
     if (!session.current || message.scan_token !== session.current.scanToken || !Array.isArray(message.answers)) throw Error("Scan the current section before filling.");
+    const attachment = message.attachment;
+    if (attachment && (typeof attachment.base64 !== "string" || attachment.base64.length > 2_800_000 || typeof attachment.name !== "string")) throw Error("Invalid résumé attachment.");
     const result = await formMessage(session.tabId, "fill", {
-      snapshot: session.current, answers: message.answers, confirm_declarations: message.confirm_declarations === true
+      snapshot: session.current, answers: message.answers, confirm_declarations: message.confirm_declarations === true, attachment
     });
     await save({ ...session, current: { ...session.current, read_back: result.read_back, declarations_confirmed: message.confirm_declarations === true }, approval: null });
-    return { status: "filled", count: message.answers.length, read_back: result.read_back, has_next: result.has_next, has_submit: result.has_submit };
+    return { status: "filled", count: message.answers.length, read_back: result.read_back, has_next: result.has_next, has_submit: result.has_submit, problems: result.problems || [] };
   }
   if (action === "advance") {
     if (!session.current) throw Error("Scan the section first.");

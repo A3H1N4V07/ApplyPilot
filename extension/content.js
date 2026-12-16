@@ -18,8 +18,13 @@ const nav = kind => find(document, 'button,[role="button"]').filter(el => LABELS
 const signature = () => JSON.stringify([location.pathname, rows().map(title), document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow") || ""]);
 const declaration = /\b(i\s+(agree|confirm|declare|accept)|terms|declaration|consent|acknowledge)\b|सहमत|पुष्टि|घोषणा|acepto|confirmo|declaro|j'accepte|je confirme|ich stimme|ich bestätige/i;
 
+const uploads = new Map();   // question -> uploaded file name, for read-back
+const addFileButton = row => find(row, 'button,[role="button"]').find(el => /^(add file|upload file|choose file)$/i.test((el.innerText || option(el)).trim()));
+const isFileRow = row => !!row.querySelector('input[type="file"]') || !!addFileButton(row);
+
 function kindOf(row, question) {
-  if (row.querySelector('input[type="file"],[role="grid"],[role="row"]') || /\b(file upload|upload file|upload resume|attach (?:a )?file|captcha|one.time password|\botp\b|sign.in|log.in)\b/i.test(question)) return { type: "manual", options: [] };
+  if (row.querySelector('[role="grid"],[role="row"]') || /\b(captcha|one.time password|\botp\b|sign.in|log.in)\b/i.test(question)) return { type: "manual", options: [] };
+  if (isFileRow(row) || /\b(file upload|upload file|upload (?:your )?(?:resume|cv|r[eé]sum[eé])|attach (?:a )?file)\b/i.test(question)) return { type: "file", options: [] };
   if (find(row, 'input[type="date"]').length === 1) return { type: "date", options: [] };
   if (find(row, 'input[type="time"]').length === 1) return { type: "time", options: [] };
   const split = texts(row).map(el => norm(el.getAttribute("aria-label") || el.getAttribute("placeholder")));
@@ -81,6 +86,12 @@ function valueOf(row, type) {
   if (["radio", "scale"].includes(type)) return option(find(row, '[role="radio"]').find(el => el.getAttribute("aria-checked") === "true"));
   if (["checkbox", "declaration"].includes(type)) return find(row, '[role="checkbox"]').filter(el => el.getAttribute("aria-checked") === "true").map(option);
   if (type === "dropdown") return option(find(row, '[role="listbox"]')[0]);
+  if (type === "file") {
+    const files = find(row, 'input[type="file"]')[0]?.files;
+    if (files?.length) return [...files].map(file => file.name).join(", ");
+    const name = uploads.get(title(row));
+    return name && norm(row.innerText).includes(norm(name.replace(/\.[^.]+$/, "").slice(0, 12))) ? name : "";
+  }
   if (type === "manual") {
     const files = find(row, 'input[type="file"]')[0]?.files;
     if (files?.length) return [...files].map(file => file.name).join(", ");
@@ -106,16 +117,59 @@ function setNative(field, value) {
   Object.getOwnPropertyDescriptor(proto, "value").set.call(field, value);
   for (const event of ["input", "change", "blur"]) field.dispatchEvent(new Event(event, { bubbles: true }));
 }
-function fill(snapshot, answers, confirmDeclarations = false) {
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function waitFor(test, ms, step = 150) {
+  for (let waited = 0; waited < ms; waited += step) { const value = test(); if (value) return value; await sleep(step); }
+  return null;
+}
+/* Google Forms opens a picker iframe for file questions; picker.js inside it sets the file. */
+async function attachFile(row, question, attachment) {
+  const stem = attachment.name.replace(/\.[^.]+$/, "").slice(0, 12);
+  const done = () => norm(row.innerText).includes(norm(stem));
+  const direct = find(row, 'input[type="file"]')[0];
+  if (direct) {
+    const bytes = Uint8Array.from(atob(attachment.base64), char => char.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], attachment.name, { type: attachment.type }));
+    direct.files = transfer.files;
+    for (const event of ["input", "change"]) direct.dispatchEvent(new Event(event, { bubbles: true }));
+  } else {
+    const button = addFileButton(row);
+    if (!button) throw Error("The Add file button was not found.");
+    button.click();
+    const frame = await waitFor(() => [...document.querySelectorAll("iframe")].find(el => /picker/i.test((el.src || "") + " " + el.className) && visible(el)), 10000);
+    if (!frame) throw Error("Google's file picker did not open. Attach the résumé in the form tab.");
+    const result = await new Promise(resolve => {
+      const timer = setTimeout(() => { removeEventListener("message", listener); resolve({ error: "The file picker did not respond." }); }, 30000);
+      const listener = event => {
+        if (event.data?.applypilot !== "picker-result") return;
+        clearTimeout(timer); removeEventListener("message", listener); resolve(event.data);
+      };
+      addEventListener("message", listener);
+      const post = () => frame.contentWindow?.postMessage({ applypilot: "picker-upload", file: attachment }, "*");
+      post(); setTimeout(post, 1500);   // the picker may still be loading
+    });
+    if (result.error) throw Error(result.error);
+  }
+  if (!(await waitFor(done, 40000, 300))) throw Error("Google did not show the uploaded file. Attach the résumé in the form tab.");
+  uploads.set(question, attachment.name);
+}
+async function fill(snapshot, answers, confirmDeclarations = false, attachment = null) {
   const current = scan(snapshot.section_index);
   if (current.signature !== snapshot.signature || !sameQuestions(current.questions, snapshot.questions)) throw Error("The section changed. Scan it again.");
   if (!Array.isArray(answers)) throw Error("Invalid answers.");
   const byId = new Map(snapshot.questions.map(q => [q.id, q]));
   const tasks = [];
+  const pending = [];
   for (const answer of answers) {
     const q = byId.get(answer.id);
     if (!q || q.manual || (q.declaration && !confirmDeclarations)) continue;
     const row = rows()[Number(q.id.split(":")[1])];
+    if (q.type === "file") {
+      if (answer.value === "__resume__" && attachment && !uploads.has(q.question)) pending.push({ row, question: q.question });
+      continue;
+    }
     if (["text", "paragraph", "date", "time"].includes(q.type)) {
       const field = q.type === "date" ? find(row, 'input[type="date"]')[0] : q.type === "time" ? find(row, 'input[type="time"]')[0] : texts(row)[0];
       if (typeof answer.value !== "string" || answer.value.length > 2000) throw Error("Invalid answer for " + q.question);
@@ -147,11 +201,17 @@ function fill(snapshot, answers, confirmDeclarations = false) {
     }
   }
   for (const task of tasks) task();
-  return { read_back: readBack(snapshot), has_next: current.has_next, has_submit: current.has_submit };
+  const problems = [];
+  for (const item of pending) {
+    try { await attachFile(item.row, item.question, attachment); }
+    catch (error) { problems.push(item.question + ": " + (error.message || "upload failed")); }
+  }
+  return { read_back: readBack(snapshot), has_next: current.has_next, has_submit: current.has_submit, problems };
 }
 function missing(snapshot) {
   const empty = readBack(snapshot).filter(q => q.required && !q.manual && (Array.isArray(q.value) ? !q.value.length : !String(q.value).trim())).map(q => q.question);
-  const invalid = rows().filter(row => row.querySelector('[aria-invalid="true"],[role="alert"]')).map(title).filter(Boolean);
+  const flagged = row => !!row.querySelector('[aria-invalid="true"]') || [...row.querySelectorAll('[role="alert"]')].some(el => visible(el) && el.innerText.trim());
+  const invalid = rows().filter(flagged).map(title).filter(Boolean);
   return [...new Set([...empty, ...invalid])];
 }
 async function changed(before, timeoutMs = 12000) {
@@ -200,7 +260,7 @@ function submit() {
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
   (async () => {
     if (message?.action === "scan") return scan(message.section_index || 0);
-    if (message?.action === "fill") return fill(message.snapshot, message.answers, Boolean(message.confirm_declarations));
+    if (message?.action === "fill") return fill(message.snapshot, message.answers, Boolean(message.confirm_declarations), message.attachment || null);
     if (message?.action === "read") return { read_back: readBack(message.snapshot) };
     if (message?.action === "advance") return advance(message.snapshot);
     if (message?.action === "back") return goBack(message.section_index);
