@@ -8,3 +8,5 @@ __pycache__/
 
 *.sqlite3
 *.sqlite3-*
+.env.example
+.env.hosted.example
