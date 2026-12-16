@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, Field, message, Planned } from "../api";
-import { useApp } from "../App";
+import { useApp } from "../context";
+import { AgentPage } from "../components/PageHeader";
 import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
@@ -19,8 +20,17 @@ function isFormUrl(value: string) {
   } catch { return false; }
 }
 
+/* Opens the form as the signed-in Google account (docs.google.com links only; forms.gle links cannot carry it). */
+function accountUrl(value: string, email: string) {
+  try {
+    const url = new URL(value);
+    if (url.hostname === "docs.google.com" && email) url.searchParams.set("authuser", email);
+    return url.toString();
+  } catch { return value; }
+}
+
 export default function GoogleForms() {
-  const { resume } = useApp();
+  const { resume, config, user } = useApp();
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -32,6 +42,7 @@ export default function GoogleForms() {
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const [manualDone, setManualDone] = useState(false);
   const log = (step: string) => setActivity(old => [...old, step]);
+  const withAccount = (value: string) => (config?.mode === "google" && user?.email ? accountUrl(value, user.email) : value);
 
   const answersFor = (questions: Question[], from: Record<string, Value>) => questions.flatMap(q =>
     q.manual || isEmpty(from[q.id]) ? [] : [{ id: q.id, value: from[q.id] }]);
@@ -67,7 +78,7 @@ export default function GoogleForms() {
     setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({});
     const ping = await extension("ping");
     if ((ping.protocol || 0) < 3) throw Error("Your ApplyPilot extension is outdated. Reload it in chrome://extensions and refresh this page.");
-    const opened = await extension("open", { url: url.trim() });
+    const opened = await extension("open", { url: withAccount(url.trim()) });
     log("Opened the form in your signed-in browser");
     if (opened.needs_sign_in) { setNote("Sign in to Google in the form tab, return to the form, then select Continue scan."); return; }
     await walk(await extension("scan"));
@@ -100,9 +111,7 @@ export default function GoogleForms() {
   const editor = (q: Question) => <FieldEditor key={q.id} field={q} value={values[q.id]} status={statuses[q.id]} hasResume={false}
     onChange={value => setValues(old => ({ ...old, [q.id]: value }))} />;
 
-  return <>
-    <div className="intro"><span className="eyebrow">GOOGLE FORMS AGENT</span><h1>Google Forms</h1>
-      <p>Paste a Google Form link. The agent fills every section from your résumé in your own signed-in browser, then shows one review screen before submitting.</p></div>
+  return <AgentPage id="forms" description="Paste a Google Form link. The agent walks every section in your own browser session, fills answers from your résumé, and submits after one review.">
     <section>
       <ResumeCard compact />
       <label htmlFor="form-url">Google Form link</label>
@@ -130,5 +139,5 @@ export default function GoogleForms() {
       {unresolved.length > 0 && <p className="notice">Still required: {unresolved.map(q => q.question).join("; ")}</p>}
       <p><button disabled={busy || unresolved.length > 0} onClick={() => void submit()}>{busy ? "Submitting…" : "Submit form"}</button></p>
     </section>}
-  </>;
+  </AgentPage>;
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, message } from "../api";
-import { useApp } from "../App";
+import { useApp } from "../context";
+import { AgentPage } from "../components/PageHeader";
 import ResumeCard from "../components/ResumeCard";
 
 type Answer = { question: string; answer: string };
@@ -29,9 +30,7 @@ export default function Answers() {
     setCopied(index); setTimeout(() => setCopied(-1), 1500);
   }
 
-  return <>
-    <div className="intro"><span className="eyebrow">ANSWER AGENT</span><h1>Answer assistant</h1>
-      <p>Paste application questions, one per line. The agent answers each one from your résumé, ready to paste.</p></div>
+  return <AgentPage id="answers" description="Paste application questions. The agent reads your résumé and writes a ready-to-paste answer to each one.">
     <section>
       <ResumeCard compact />
       <form onSubmit={generate}>
@@ -51,5 +50,5 @@ export default function Answers() {
       <p className="answer">{item.answer || <em>No answer returned. Try again.</em>}</p>
       {item.answer && <button className="secondary" onClick={() => void copy(index)}>{copied === index ? "Copied" : "Copy"}</button>}
     </section>)}
-  </>;
+  </AgentPage>;
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, Field, message, Planned } from "../api";
-import { useApp } from "../App";
+import { useApp } from "../context";
+import { AgentPage } from "../components/PageHeader";
 import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
@@ -67,9 +68,7 @@ export default function JobApply() {
     }
   });
 
-  return <>
-    <div className="intro"><span className="eyebrow">JOB APPLICATION AGENT</span><h1>Job applications</h1>
-      <p>Paste an application link. The agent opens it in your browser, reads every field, prepares answers from your résumé, and after your review fills and submits the form.</p></div>
+  return <AgentPage id="jobs" description="Paste an application link. The agent opens it in your browser, reads every field, prepares answers from your résumé, and after your review fills and submits the form.">
     <section>
       <ResumeCard compact />
       <label htmlFor="job-url">Application link</label>
@@ -91,5 +90,5 @@ export default function JobApply() {
       <p><button disabled={busy || missing.length > 0} onClick={() => void fillAndContinue()}>
         {busy ? "Working…" : scan.has_submit ? (stopBeforeSubmit ? "Fill the form" : "Fill and submit") : scan.has_next ? "Fill and continue" : "Fill the form"}</button></p>
     </section>}
-  </>;
+  </AgentPage>;
 }
