@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, message } from "../api";
-import { useApp } from "../App";
+import { useApp } from "../context";
 
 /* Shows the saved résumé and lets the user upload or replace it from any page. */
 export default function ResumeCard({ compact = false }: { compact?: boolean }) {
