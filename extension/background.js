@@ -30,9 +30,14 @@ async function tabReady(id) {
     chrome.tabs.onUpdated.addListener(listener);
   });
 }
+/* Where a tab is, for error messages: host and path only, with long ids shortened and no query string. */
+function where(value) {
+  try { const url = new URL(value); return url.hostname + url.pathname.replace(/[A-Za-z0-9_-]{20,}/g, "…"); }
+  catch { return "an unknown page"; }
+}
 async function formMessage(tabId, action, data = {}) {
   const tab = await chrome.tabs.get(tabId);
-  if (!validForm(tab.url)) throw Error("The selected tab is not on a Google Form. Finish sign-in and return to the form.");
+  if (!validForm(tab.url)) throw Error(`The selected tab is not on a Google Form (it is on ${where(tab.url)}). Finish sign-in and return to the form.`);
   const result = await chrome.tabs.sendMessage(tabId, { action, ...data });
   if (!result || result.error) throw Error(result?.error || "Reload the form tab and try again.");
   return result;
@@ -43,14 +48,13 @@ async function advanceOrFollow(tabId, current) {
   try { return await formMessage(tabId, "advance", { snapshot: current }); }
   catch (error) {
     if (!PAGE_GONE.test(error.message || "")) throw error;
-    await new Promise(resolve => setTimeout(resolve, 600));
-    await tabReady(tabId);
-    let section;
-    for (let attempt = 0; attempt < 12 && !section; attempt++) {
+    let section, lastError = null;
+    for (let attempt = 0; attempt < 40 && !section; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 500));   // sign-in redirects and slow loads
       try { section = await formMessage(tabId, "scan", { section_index: current.section_index + 1 }); }
-      catch { await new Promise(resolve => setTimeout(resolve, 500)); }   // content script not ready yet
+      catch (failure) { lastError = failure; }
     }
-    if (!section) throw Error("The form page reloaded and could not be read. Select Continue scan.");
+    if (!section) throw Error("The form page reloaded and could not be read: " + (lastError?.message || "no response") + " Select Continue scan.");
     const titles = items => items.map(q => q.question).join("|");
     if (titles(section.questions) === titles(current.questions)) return { status: "needs_input", missing: ["The form did not move to the next section. Check the form tab."] };
     return { status: "advanced", read_back: current.read_back || [], section };
@@ -104,7 +108,7 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 4, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 5, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
   if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");

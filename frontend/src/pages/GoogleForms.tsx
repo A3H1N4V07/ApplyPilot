@@ -86,7 +86,7 @@ export default function GoogleForms() {
   const start = () => run(async () => {
     setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({});
     const ping = await extension("ping");
-    if ((ping.protocol || 0) < 4) throw Error("Your ApplyPilot extension is outdated. Reload it in chrome://extensions and refresh this page.");
+    if ((ping.protocol || 0) < 5) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.1.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     const opened = await extension("open", { url: withAccount(url.trim()) });
     log("Opened the form in your signed-in browser");
     if (opened.needs_sign_in) { setNote("Sign in to Google in the form tab, return to the form, then select Continue scan."); return; }
