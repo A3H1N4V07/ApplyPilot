@@ -1,0 +1,86 @@
+"""Job filler against a synthetic application page, with the real extension loaded."""
+
+import base64
+import json
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from testserver import Server
+
+ROOT = Path(__file__).resolve().parent
+JOB = "https://jobs.example-careers.test/acme/apply"
+PAGE = """<!doctype html><html><head><title>Backend Engineer - Acme</title></head><body>
+<h1>Backend Engineer</h1><p>We use Python and PostgreSQL.</p>
+<form id="app" onsubmit="event.preventDefault(); history.pushState({}, '', '/acme/thanks'); document.body.innerHTML='<h1>Thank you for applying!</h1>'">
+  <label for="first">First Name *</label><input id="first" name="first" required>
+  <label for="last">Last Name</label><input id="last" name="last">
+  <label for="mail">Email</label><input id="mail" type="email" name="email" required>
+  <div class="field"><label>Phone</label><input type="tel" name="phone"></div>
+  <label for="cv">Resume/CV *</label><input id="cv" type="file" name="resume" required>
+  <label for="why">Why Acme?</label><textarea id="why" name="why"></textarea>
+  <label for="exp">Years of experience</label><select id="exp" name="exp"><option value="">Select...</option><option value="0">0-1</option><option value="2">2-4</option></select>
+  <fieldset><legend>Willing to relocate?</legend><label><input type="radio" name="relocate" value="y"> Yes</label><label><input type="radio" name="relocate" value="n"> No</label></fieldset>
+  <label><input type="checkbox" name="terms" required> I agree to the privacy policy</label>
+  <input type="hidden" name="token" value="x">
+  <button type="submit">Submit Application</button>
+</form></body></html>"""
+
+
+def main():
+    server = Server({"/acme/apply": PAGE})
+    with tempfile.TemporaryDirectory(prefix="applypilot-jobs-") as profile, sync_playwright() as playwright:
+        context = playwright.chromium.launch_persistent_context(
+            profile, headless=True, channel="chromium",
+            args=[f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}", *server.browser_args("jobs.example-careers.test")],
+        )
+        try:
+            context.route("http://localhost:5173/**", lambda route: route.fulfill(status=200, content_type="text/html", body="<html><body>ApplyPilot</body></html>"))
+            worker = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker", timeout=10000)
+            extension_id = worker.url.split("/")[2]
+            page = context.new_page()
+            page.goto("http://localhost:5173/")
+            page.wait_for_function("document.documentElement.dataset.applypilotExtensionId")
+            assert page.evaluate("document.documentElement.dataset.applypilotExtensionId") == extension_id, "bridge did not announce the ID"
+
+            def command(action, **data):
+                return page.evaluate("""([id, payload]) => new Promise(resolve => chrome.runtime.sendMessage(id, payload, response => resolve(response || {error: chrome.runtime.lastError?.message})))""", [extension_id, {"action": action, **data}])
+
+            assert command("ping")["protocol"] == 3
+            assert "error" in command("job_open", url="http://insecure.example.test/apply")
+            assert command("job_open", url=JOB)["status"] == "opened"
+            scanned = command("job_scan")
+            assert "error" not in scanned, scanned
+            fields = {f["question"]: f for f in scanned["fields"]}
+            assert list(fields) == ["First Name", "Last Name", "Email", "Phone", "Resume/CV", "Why Acme?", "Years of experience", "Willing to relocate?", "I agree to the privacy policy"], list(fields)
+            assert fields["Email"]["type"] == "email" and fields["Phone"]["type"] == "tel"
+            assert fields["Resume/CV"]["type"] == "file" and fields["Resume/CV"]["required"]
+            assert fields["Years of experience"] == {**fields["Years of experience"], "type": "dropdown", "options": ["0-1", "2-4"]}
+            assert fields["Willing to relocate?"]["options"] == ["Yes", "No"]
+            assert fields["I agree to the privacy policy"]["type"] == "declaration"
+            assert scanned["has_submit"] and not scanned["captcha"] and "Python and PostgreSQL" in scanned["page_text"]
+
+            blocked = command("job_submit")
+            assert blocked["status"] == "needs_input" and "First Name" in blocked["missing"], blocked
+
+            values = {"First Name": "Maya", "Last Name": "Rao", "Email": "maya@example.com", "Phone": "+91 98765 43210",
+                      "Resume/CV": "__resume__", "Why Acme?": "I enjoy building APIs.", "Years of experience": "2-4",
+                      "Willing to relocate?": "Yes", "I agree to the privacy policy": ["I agree to the privacy policy"]}
+            attachment = {"name": "maya.pdf", "type": "application/pdf", "base64": base64.b64encode(b"%PDF-1.4 test").decode()}
+            assert "error" in command("job_fill", scan_id="stale", answers=[])
+            filled = command("job_fill", scan_id=scanned["scan_id"], attachment=attachment,
+                             answers=[{"id": fields[q]["id"], "value": v} for q, v in values.items()])
+            assert not filled.get("problems"), filled
+            read = {item["question"]: item["value"] for item in filled["read_back"]}
+            assert read == {**values, "Resume/CV": "maya.pdf"}, read
+            submitted = command("job_submit")
+            assert submitted["status"] == "submitted", submitted
+            print(json.dumps({"fields": len(fields), "read_back": True, "submitted": submitted["status"]}))
+        finally:
+            context.close()
+            server.close()
+
+
+if __name__ == "__main__":
+    main()

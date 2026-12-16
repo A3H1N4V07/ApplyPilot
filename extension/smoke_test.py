@@ -6,6 +6,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from testserver import Server
+
 
 ROOT = Path(__file__).resolve().parent
 FORM = "https://docs.google.com/forms/d/e/applypilottest/viewform"
@@ -49,10 +51,11 @@ FIXTURE = r"""() => {
 
 
 def main():
+    server = Server({})  # blank page; the fixture script builds the form
     with tempfile.TemporaryDirectory(prefix="applypilot-extension-") as profile, sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
             profile, headless=True, channel="chromium",
-            args=[f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}"],
+            args=[f"--disable-extensions-except={ROOT}", f"--load-extension={ROOT}", *server.browser_args("docs.google.com")],
         )
         try:
             context.route("http://localhost:5173/**", lambda route: route.fulfill(status=200, content_type="text/html", body="<html>ApplyPilot test</html>"))
@@ -98,6 +101,7 @@ def main():
             print(json.dumps({"sections": 2, "read_back": True, "approval": "single use", "submitted": submitted["status"]}))
         finally:
             context.close()
+            server.close()
 
 
 if __name__ == "__main__":

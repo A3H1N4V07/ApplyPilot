@@ -79,7 +79,8 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 2, version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 3, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");
     const tabs = await chrome.tabs.query({ url: "https://docs.google.com/forms/*" });
@@ -197,3 +198,84 @@ chrome.runtime.onMessageExternal.addListener((message, sender, respond) => {
   task.then(respond, error => respond({ error: error.message || "Extension action failed." }));
   return true;
 });
+
+/* ---------- Job application pages (any HTTPS site, only the tab ApplyPilot opened) ---------- */
+const jobState = async () => (await chrome.storage.session.get("jobSession")).jobSession || null;
+const saveJob = async value => chrome.storage.session.set({ jobSession: value });
+function validJobUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".");
+  } catch { return false; }
+}
+async function jobTab() {
+  const session = await jobState();
+  if (!session?.tabId) throw Error("Open the application through ApplyPilot first.");
+  let tab;
+  try { tab = await chrome.tabs.get(session.tabId); } catch { throw Error("The application tab was closed. Start again."); }
+  if (!validJobUrl(tab.url)) throw Error("The application tab left the HTTPS site. Return to the form and scan again.");
+  return { session, tab };
+}
+async function jobMessage(tabId, data) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["jobs.js"] });
+  const result = await chrome.tabs.sendMessage(tabId, data);
+  if (!result || result.error) throw Error(result?.error || "Reload the application tab and try again.");
+  return result;
+}
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function settle(tabId, seconds = 10) {
+  for (let i = 0; i < seconds * 2; i++) {
+    await wait(500);
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return null;
+    if (tab.status === "complete" && i >= 2) return tab;
+  }
+  return chrome.tabs.get(tabId).catch(() => null);
+}
+async function handleJob(action, message) {
+  if (action === "job_open") {
+    if (typeof message.url !== "string" || !validJobUrl(message.url)) throw Error("Paste the full https:// application link.");
+    const tab = await chrome.tabs.create({ url: message.url, active: true });
+    await saveJob({ tabId: tab.id, url: message.url });
+    const loaded = await tabReady(tab.id).catch(() => null);
+    return { status: "opened", url: loaded?.url || message.url };
+  }
+  if (action === "job_close") {
+    await chrome.storage.session.remove("jobSession");
+    return { status: "closed" };
+  }
+  const { session, tab } = await jobTab();
+  if (action === "job_scan") return jobMessage(tab.id, { jobs: "scan" });
+  if (action === "job_fill") {
+    if (typeof message.scan_id !== "string" || !Array.isArray(message.answers)) throw Error("Scan the page before filling.");
+    const attachment = message.attachment;
+    if (attachment && (typeof attachment.base64 !== "string" || attachment.base64.length > 2_800_000 || typeof attachment.name !== "string")) throw Error("Invalid résumé attachment.");
+    return jobMessage(tab.id, { jobs: "fill", scan_id: message.scan_id, answers: message.answers, attachment });
+  }
+  if (action === "job_next") {
+    await jobMessage(tab.id, { jobs: "next" });
+    await settle(tab.id, 6);
+    return { status: "advanced" };
+  }
+  if (action === "job_submit") {
+    const started = Date.now();
+    const clicked = await jobMessage(tab.id, { jobs: "submit" });
+    if (clicked.status !== "clicked") return clicked;
+    const before = tab.url;
+    for (let i = 0; i < 20; i++) {
+      await wait(750);
+      const now = await chrome.tabs.get(tab.id).catch(() => null);
+      if (!now) return { status: "uncertain", message: "The tab closed after submitting. Check your email for a confirmation." };
+      if (now.status !== "complete") continue;
+      let status;
+      try { status = await jobMessage(tab.id, { jobs: "status" }); } catch { continue; }
+      if (status.done) return { status: "submitted", message: "The site confirmed your application.", url: status.url };
+      if (status.captcha) return { status: "captcha", message: "The site is showing a CAPTCHA. Complete it in the tab, then click Submit there yourself." };
+      if (status.invalid) return { status: "needs_input", message: "The site flagged fields it did not accept. Fix them in the tab and submit there." };
+      if (now.url !== before && Date.now() - started > 3000) return { status: "submitted_unconfirmed", message: "The page changed after submitting. Check the tab for a confirmation.", url: now.url };
+    }
+    await saveJob({ ...session, submitted: true });
+    return { status: "uncertain", message: "No confirmation appeared. Check the application tab before trying again." };
+  }
+  throw Error("Unknown job action.");
+}
