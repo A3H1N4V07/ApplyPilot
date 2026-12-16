@@ -1,5 +1,6 @@
 """One client for any OpenAI-compatible chat API (Gemini by default)."""
 
+import asyncio
 import json
 import logging
 
@@ -9,6 +10,10 @@ from fastapi import HTTPException
 from app import config
 
 log = logging.getLogger("applypilot.llm")
+
+RETRIES = 2                    # extra tries when the provider is busy or slow
+RETRY_STATUS = {500, 502, 503, 504}
+RETRY_WAIT = [2.0, 5.0]
 
 
 def _strip_fences(text: str) -> str:
@@ -25,22 +30,29 @@ async def chat_json(system: str, user: str, timeout: float = 60.0) -> dict:
     base, key, model = config.llm_settings()
     if not config.llm_configured():
         raise HTTPException(503, "AI is not configured. Set LLM_API_KEY and LLM_MODEL on the backend.")
-    try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            response = await client.post(
-                base + "/chat/completions",
-                headers={"Authorization": f"Bearer {key}"},
-                json={
-                    "model": model,
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                    "response_format": {"type": "json_object"},
-                    "temperature": 0.3,
-                },
-            )
-    except httpx.TimeoutException as exc:
-        raise HTTPException(504, "The AI provider took too long to respond. Try again.") from exc
-    except httpx.RequestError as exc:
-        raise HTTPException(503, "Could not reach the AI provider. Check LLM_BASE_URL and your connection.") from exc
+    payload = {
+        "model": model,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.3,
+    }
+    response = None
+    for attempt in range(RETRIES + 1):
+        last = attempt == RETRIES
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.post(base + "/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=payload)
+        except httpx.TimeoutException as exc:
+            if last:
+                raise HTTPException(504, "The AI provider took too long to respond. Try again.") from exc
+        except httpx.RequestError as exc:
+            if last:
+                raise HTTPException(503, "Could not reach the AI provider. Check LLM_BASE_URL and your connection.") from exc
+        else:
+            if response.status_code not in RETRY_STATUS or last:
+                break
+            log.warning("AI provider busy (HTTP %s), retrying", response.status_code)
+        await asyncio.sleep(RETRY_WAIT[attempt])
     if response.status_code == 429:
         raise HTTPException(429, "AI rate limit or free quota reached. Wait a minute and try again.")
     if response.status_code in {401, 403}:
