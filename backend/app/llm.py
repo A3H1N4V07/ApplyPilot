@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 
 import httpx
 from fastapi import HTTPException
@@ -11,9 +12,9 @@ from app import config
 
 log = logging.getLogger("applypilot.llm")
 
-RETRIES = 2                    # extra tries when the provider is busy or slow
+RETRIES = 1                    # one extra try when the provider is busy or slow
 RETRY_STATUS = {500, 502, 503, 504}
-RETRY_WAIT = [2.0, 5.0]
+RETRY_WAIT = [2.0]
 
 
 def _strip_fences(text: str) -> str:
@@ -36,6 +37,9 @@ async def chat_json(system: str, user: str, timeout: float = 60.0) -> dict:
         "response_format": {"type": "json_object"},
         "temperature": 0.3,
     }
+    effort = os.environ.get("LLM_REASONING_EFFORT", "").strip()   # optional: "low" or "none" makes thinking models much faster
+    if effort:
+        payload["reasoning_effort"] = effort
     response = None
     for attempt in range(RETRIES + 1):
         last = attempt == RETRIES

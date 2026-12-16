@@ -160,7 +160,7 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
             f"<page_text>\n{data.page_text or 'Not provided.'}\n</page_text>\n<fields>\n{fields_json}\n</fields>"
         )
         try:
-            reply = await llm.chat_json(SYSTEM, prompt, timeout=90.0)
+            reply = await llm.chat_json(SYSTEM, prompt, timeout=40.0)
             by_id = {str(item.get("id")): item.get("value") for item in reply.get("answers", []) if isinstance(item, dict)}
             for field in pending:
                 value = _clean(field, by_id.get(field.id))
