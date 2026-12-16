@@ -1,0 +1,211 @@
+/* Google Forms responder tab, with no access to Google credentials. */
+const PATH = /^\/forms\/(?:u\/\d+\/)?d\/(?:e\/)?[A-Za-z0-9_-]+\/viewform\/?$/;
+const LABELS = {
+  next: ["next", "अगला", "siguiente", "suivant", "weiter"],
+  back: ["back", "पीछे", "atrás", "retour", "zurück"],
+  submit: ["submit", "जमा करें", "enviar", "soumettre", "absenden", "einreichen"]
+};
+const visible = el => !!el && !!el.getClientRects().length;
+const norm = text => String(text || "").normalize("NFKC").trim().toLocaleLowerCase();
+const formPage = () => location.hostname === "docs.google.com" && PATH.test(location.pathname);
+const rows = () => [...document.querySelectorAll('[role="listitem"]')].filter(visible);
+const heading = row => row.querySelector('[role="heading"], legend, label');
+const title = row => (heading(row)?.innerText || "").trim().replace(/\s*\*\s*$/, "");
+const find = (root, selector) => [...root.querySelectorAll(selector)].filter(visible);
+const texts = row => find(row, 'input[type="text"],input[type="email"],input[type="url"],input[type="tel"],input:not([type]),textarea').filter(el => el.getAttribute("role") !== "combobox");
+const option = el => (el?.getAttribute("aria-label") || el?.innerText || "").trim();
+const nav = kind => find(document, 'button,[role="button"]').filter(el => LABELS[kind].some(label => norm(label) === norm(option(el))));
+const signature = () => JSON.stringify([location.pathname, rows().map(title), document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow") || ""]);
+const declaration = /\b(i\s+(agree|confirm|declare|accept)|terms|declaration|consent|acknowledge)\b|सहमत|पुष्टि|घोषणा|acepto|confirmo|declaro|j'accepte|je confirme|ich stimme|ich bestätige/i;
+
+function kindOf(row, question) {
+  if (row.querySelector('input[type="file"],[role="grid"],[role="row"]') || /\b(file upload|upload file|upload resume|attach (?:a )?file|captcha|one.time password|\botp\b|sign.in|log.in)\b/i.test(question)) return { type: "manual", options: [] };
+  if (find(row, 'input[type="date"]').length === 1) return { type: "date", options: [] };
+  if (find(row, 'input[type="time"]').length === 1) return { type: "time", options: [] };
+  const split = texts(row).map(el => norm(el.getAttribute("aria-label") || el.getAttribute("placeholder")));
+  if (split.length === 3 && ["day", "month", "year"].every(part => split.some(label => label.includes(part)))) return { type: "date", options: [] };
+  if (split.length === 2 && ["hour", "minute"].every(part => split.some(label => label.includes(part)))) return { type: "time", options: [] };
+  const list = find(row, '[role="listbox"]');
+  if (list.length === 1) {
+    list[0].click();
+    const options = find(document, '[role="option"]').map(option).filter(Boolean);
+    list[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    return options.length ? { type: "dropdown", options } : { type: "manual", options: [] };
+  }
+  const radio = find(row, '[role="radio"]'), check = find(row, '[role="checkbox"]'), text = texts(row);
+  if (check.length === 1 && !radio.length && !text.length && declaration.test(question)) return { type: "declaration", options: [option(check[0]) || question] };
+  if (radio.length && !check.length && !text.length) {
+    const options = radio.map(option);
+    return { type: options.length >= 2 && options.every(x => /^\d+$/.test(x)) ? "scale" : "radio", options };
+  }
+  if (check.length && !radio.length && !text.length) return { type: "checkbox", options: check.map(option) };
+  if (text.length === 1 && !radio.length && !check.length) return { type: text[0].tagName === "TEXTAREA" ? "paragraph" : "text", options: [] };
+  return { type: "manual", options: [] };
+}
+
+function scan(sectionIndex = 0) {
+  if (!formPage()) throw Error("Open a Google Form responder page in this tab.");
+  const questions = rows().map((row, index) => {
+    const question = title(row);
+    if (!question) return null;
+    const kind = kindOf(row, question);
+    const options = [...new Set(kind.options.filter(x => x && x.length <= 200))];
+    const type = options.length !== kind.options.length || options.length > 50 ? "manual" : kind.type;
+    return {
+      id: sectionIndex + ":" + index, section_index: sectionIndex, question, type, options,
+      required: !!row.querySelector('[required],[aria-required="true"]') || /\*\s*$/.test(heading(row)?.innerText || ""),
+      manual: type === "manual", declaration: type === "declaration"
+    };
+  }).filter(Boolean);
+  const hasNext = nav("next").length === 1;
+  return { questions, section_index: sectionIndex, form_url: location.href, has_next: hasNext, has_submit: !hasNext && nav("submit").length === 1, signature: signature() };
+}
+
+function valueOf(row, type) {
+  if (!row) return "";
+  if (["text", "paragraph"].includes(type)) return texts(row)[0]?.value || "";
+  if (type === "date") {
+    const direct = find(row, 'input[type="date"]')[0];
+    if (direct) return direct.value || "";
+    const parts = texts(row);
+    const part = name => parts.find(el => norm(el.getAttribute("aria-label") || el.getAttribute("placeholder")).includes(name))?.value || "";
+    return part("year") && part("month") && part("day") ? `${part("year")}-${part("month").padStart(2,"0")}-${part("day").padStart(2,"0")}` : "";
+  }
+  if (type === "time") {
+    const direct = find(row, 'input[type="time"]')[0];
+    if (direct) return direct.value || "";
+    const parts = texts(row);
+    const part = name => parts.find(el => norm(el.getAttribute("aria-label") || el.getAttribute("placeholder")).includes(name))?.value || "";
+    return part("hour") && part("minute") ? `${part("hour").padStart(2,"0")}:${part("minute").padStart(2,"0")}` : "";
+  }
+  if (["radio", "scale"].includes(type)) return option(find(row, '[role="radio"]').find(el => el.getAttribute("aria-checked") === "true"));
+  if (["checkbox", "declaration"].includes(type)) return find(row, '[role="checkbox"]').filter(el => el.getAttribute("aria-checked") === "true").map(option);
+  if (type === "dropdown") return option(find(row, '[role="listbox"]')[0]);
+  if (type === "manual") {
+    const files = find(row, 'input[type="file"]')[0]?.files;
+    if (files?.length) return [...files].map(file => file.name).join(", ");
+    if (find(row, '[role="grid"] [aria-checked="true"]').length) return "Completed in browser";
+  }
+  return "";
+}
+function readBack(snapshot) {
+  const currentRows = rows();
+  return snapshot.questions.map(q => ({
+    id: q.id, section_index: q.section_index, question: q.question, type: q.type,
+    required: q.required, manual: q.manual, declaration: q.declaration,
+    value: valueOf(currentRows[Number(q.id.split(":")[1])], q.type)
+  }));
+}
+function sameQuestions(a, b) {
+  return a.length === b.length && a.every((q, i) =>
+    q.id === b[i].id && q.question === b[i].question && q.type === b[i].type &&
+    q.required === b[i].required && JSON.stringify(q.options) === JSON.stringify(b[i].options));
+}
+function setNative(field, value) {
+  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value").set.call(field, value);
+  for (const event of ["input", "change", "blur"]) field.dispatchEvent(new Event(event, { bubbles: true }));
+}
+function fill(snapshot, answers, confirmDeclarations = false) {
+  const current = scan(snapshot.section_index);
+  if (current.signature !== snapshot.signature || !sameQuestions(current.questions, snapshot.questions)) throw Error("The section changed. Scan it again.");
+  if (!Array.isArray(answers)) throw Error("Invalid answers.");
+  const byId = new Map(snapshot.questions.map(q => [q.id, q]));
+  const tasks = [];
+  for (const answer of answers) {
+    const q = byId.get(answer.id);
+    if (!q || q.manual || (q.declaration && !confirmDeclarations)) continue;
+    const row = rows()[Number(q.id.split(":")[1])];
+    if (["text", "paragraph", "date", "time"].includes(q.type)) {
+      const field = q.type === "date" ? find(row, 'input[type="date"]')[0] : q.type === "time" ? find(row, 'input[type="time"]')[0] : texts(row)[0];
+      if (typeof answer.value !== "string" || answer.value.length > 2000) throw Error("Invalid answer for " + q.question);
+      if ((q.type === "date" || q.type === "time") && !field) {
+        const names = q.type === "date" ? ["year", "month", "day"] : ["hour", "minute"];
+        const values = q.type === "date" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(answer.value) : /^(\d{2}):(\d{2})$/.exec(answer.value);
+        if (!values) throw Error("Use ISO date or time for " + q.question);
+        const controls = names.map(name => texts(row).find(el => norm(el.getAttribute("aria-label") || el.getAttribute("placeholder")).includes(name)));
+        if (controls.some(el => !el)) throw Error("Date or time controls changed for " + q.question);
+        tasks.push(() => controls.forEach((el, index) => setNative(el, values[index + 1])));
+      } else {
+        if (!field) throw Error("Field changed for " + q.question);
+        tasks.push(() => setNative(field, answer.value));
+      }
+    } else if (["radio", "scale", "checkbox", "declaration"].includes(q.type)) {
+      const selected = Array.isArray(answer.value) ? answer.value : [answer.value];
+      if (selected.some(x => !q.options.includes(x)) || (["radio", "scale"].includes(q.type) && selected.length !== 1)) throw Error("Invalid option for " + q.question);
+      const selector = ["radio", "scale"].includes(q.type) ? '[role="radio"]' : '[role="checkbox"]';
+      const controls = find(row, selector);
+      tasks.push(() => { for (const control of controls) if ((control.getAttribute("aria-checked") === "true") !== selected.includes(option(control))) control.click(); });
+    } else if (q.type === "dropdown") {
+      if (!q.options.includes(answer.value)) throw Error("Invalid option for " + q.question);
+      tasks.push(() => {
+        find(row, '[role="listbox"]')[0].click();
+        const matches = find(document, '[role="option"]').filter(el => option(el) === answer.value);
+        if (matches.length !== 1) throw Error("Dropdown changed for " + q.question);
+        matches[0].click();
+      });
+    }
+  }
+  for (const task of tasks) task();
+  return { read_back: readBack(snapshot), has_next: current.has_next, has_submit: current.has_submit };
+}
+function missing(snapshot) {
+  const empty = readBack(snapshot).filter(q => q.required && !q.manual && (Array.isArray(q.value) ? !q.value.length : !String(q.value).trim())).map(q => q.question);
+  const invalid = rows().filter(row => row.querySelector('[aria-invalid="true"],[role="alert"]')).map(title).filter(Boolean);
+  return [...new Set([...empty, ...invalid])];
+}
+async function changed(before, timeoutMs = 12000) {
+  return new Promise(resolve => {
+    let done = false;
+    let stable = null;
+    const finish = value => { if (done) return; done = true; observer.disconnect(); clearTimeout(timer); clearTimeout(stable); resolve(value); };
+    const check = () => {
+      clearTimeout(stable);
+      if (signature() === before || (!rows().length && !nav("next").length && !nav("submit").length)) return;
+      const candidate = signature();
+      stable = setTimeout(() => { if (signature() === candidate) finish(true); }, 200);
+    };
+    const observer = new MutationObserver(check);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-valuenow", "aria-invalid", "hidden"] });
+    check();
+  });
+}
+async function advance(snapshot) {
+  if (!sameQuestions(scan(snapshot.section_index).questions, snapshot.questions)) throw Error("The section changed. Scan it again.");
+  const next = nav("next");
+  if (next.length !== 1) return { status: "final", read_back: readBack(snapshot) };
+  const absent = missing(snapshot);
+  if (absent.length) return { status: "needs_input", missing: absent };
+  const before = signature();
+  const values = readBack(snapshot);
+  next[0].click();
+  if (!(await changed(before))) return { status: "needs_input", missing: missing(snapshot).length ? missing(snapshot) : ["The form did not advance. Review the visible section."] };
+  return { status: "advanced", read_back: values, section: scan(snapshot.section_index + 1) };
+}
+async function goBack(sectionIndex) {
+  const back = nav("back");
+  if (back.length !== 1) throw Error("Back button is missing or ambiguous.");
+  const before = signature();
+  back[0].click();
+  if (!(await changed(before))) throw Error("The form did not return to the previous section.");
+  return { section: scan(sectionIndex) };
+}
+function submit() {
+  if (nav("next").length || nav("submit").length !== 1) throw Error("Final Submit button is missing or ambiguous.");
+  const button = nav("submit")[0];
+  setTimeout(() => button.click(), 0);
+  return { status: "clicked" };
+}
+chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+  (async () => {
+    if (message?.action === "scan") return scan(message.section_index || 0);
+    if (message?.action === "fill") return fill(message.snapshot, message.answers, Boolean(message.confirm_declarations));
+    if (message?.action === "read") return { read_back: readBack(message.snapshot) };
+    if (message?.action === "advance") return advance(message.snapshot);
+    if (message?.action === "back") return goBack(message.section_index);
+    if (message?.action === "submit") return submit();
+    throw Error("Unknown form action.");
+  })().then(respond, error => respond({ error: error.message || "Form action failed." }));
+  return true;
+});

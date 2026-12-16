@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "ApplyPilot Google Forms",
+  "version": "0.2.1",
+  "description": "Review and fill Google Forms in your signed-in browser tab.",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": ["https://docs.google.com/forms/*", "https://forms.gle/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://docs.google.com/forms/*"], "js": ["content.js"], "run_at": "document_idle" }],
+  "externally_connectable": { "matches": ["http://localhost:5173/*", "http://127.0.0.1:5173/*"] }
+}

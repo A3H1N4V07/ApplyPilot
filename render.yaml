@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: applypilot-demo-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: DEMO_MODE
+        value: "true"
+      - key: LLM_MODE
+        value: demo
+      - key: ALLOWED_ORIGINS
+        sync: false
