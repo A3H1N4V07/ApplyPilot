@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, message, Template } from "../api";
-import { useApp } from "../App";
+import { Link } from "react-router-dom";
+import { api, message } from "../api";
+import { useApp } from "../context";
+import { AgentPage } from "../components/PageHeader";
 import ResumeCard from "../components/ResumeCard";
 
 type Gmail = { configured: boolean; connected: boolean; email: string };
-type Preview = { recipient: string; subject: string; body: string; template: { id: string; name: string; role: string }; resume: { filename: string } | null; sender: string };
+type Preview = { recipient: string; subject: string; body: string; matched: boolean; template: { role: string; name: string }; resume: { filename: string } | null; sender: string };
 type Sent = { to: string; subject: string; status: string; at: string };
 const GMAIL_RESULTS: Record<string, string> = {
   connected: "Gmail connected.",
@@ -19,8 +21,8 @@ export default function Email() {
   const { resume } = useApp();
   const [params, setParams] = useSearchParams();
   const [gmail, setGmail] = useState<Gmail | null>(null);
-  const [templates, setTemplates] = useState<Template[]>([]);
-  const [form, setForm] = useState({ recipient: "", company: "", role: "", template_id: "" });
+  const [roles, setRoles] = useState<Record<string, string>>({});
+  const [form, setForm] = useState({ recipient: "", company: "", role: "", template_role: "" });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [attachment, setAttachment] = useState<"saved" | "upload" | "none">("saved");
   const [file, setFile] = useState<File | null>(null);
@@ -31,9 +33,9 @@ export default function Email() {
 
   const load = async () => {
     const [status, list, sent] = await Promise.all([
-      api<Gmail>("/v1/email/gmail"), api<{ templates: Template[] }>("/v1/templates"), api<Sent[]>("/v1/email/history"),
+      api<Gmail>("/v1/email/gmail"), api<{ roles: Record<string, string> }>("/v1/templates"), api<Sent[]>("/v1/email/history"),
     ]);
-    setGmail(status); setTemplates(list.templates); setHistory(sent);
+    setGmail(status); setRoles(list.roles); setHistory(sent);
   };
   useEffect(() => {
     load().catch(e => setError(message(e)));
@@ -74,9 +76,7 @@ export default function Email() {
     finally { setBusy(false); }
   }
 
-  return <>
-    <div className="intro"><span className="eyebrow">EMAIL AGENT</span><h1>Email applications</h1>
-      <p>Enter the recruiter, company and role. The agent picks your matching role template, fills it in and attaches your résumé. Review the email, then send it with one click.</p></div>
+  return <AgentPage id="email" description="Enter the recruiter, company and role. The agent picks your saved template for that role, fills it in and attaches your résumé. Review, then send with one click.">
 
     <section>
       <h2>Gmail</h2>
@@ -95,11 +95,12 @@ export default function Email() {
         <input id="company" value={form.company} onChange={e => setForm({ ...form, company: e.target.value })} required />
         <label htmlFor="role">Role you are applying for</label>
         <input id="role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} required placeholder="e.g. Machine Learning Engineer" />
-        <label htmlFor="template">Template</label>
-        <select id="template" value={form.template_id} onChange={e => setForm({ ...form, template_id: e.target.value })}>
+        <label htmlFor="template">Role template</label>
+        <select id="template" value={form.template_role} onChange={e => setForm({ ...form, template_role: e.target.value })}>
           <option value="">Pick automatically from the role</option>
-          {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {Object.entries(roles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
+        <p className="hint">Templates are saved per role in <Link to="/account/templates">Account → Templates</Link>. Company and role above are filled in automatically.</p>
         <label>Attachment</label>
         <ResumeCard compact />
         <div className="choices">
@@ -114,7 +115,7 @@ export default function Email() {
 
     {preview && <section className="review">
       <h2>Review and send</h2>
-      <p>Template: <strong>{preview.template.name}</strong> · To: <strong>{preview.recipient}</strong>{gmail?.email ? <> · From: <strong>{gmail.email}</strong></> : null}</p>
+      <p>Template: <strong>{preview.template.name}</strong>{!preview.matched && <span className="chip"> no role match, used this default</span>} · To: <strong>{preview.recipient}</strong>{gmail?.email ? <> · From: <strong>{gmail.email}</strong></> : null}</p>
       <label htmlFor="subject">Subject</label>
       <input id="subject" value={preview.subject} onChange={e => setPreview({ ...preview, subject: e.target.value })} />
       <label htmlFor="body">Message</label>
@@ -132,5 +133,5 @@ export default function Email() {
       <h2>Recently sent</h2>
       <ul>{history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString()} · {h.to} · {h.subject} · <strong>{h.status}</strong></li>)}</ul>
     </section>}
-  </>;
+  </AgentPage>;
 }
