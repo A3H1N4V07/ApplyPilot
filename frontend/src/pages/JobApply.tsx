@@ -1,0 +1,95 @@
+import { useState } from "react";
+import { api, Field, message, Planned } from "../api";
+import { useApp } from "../App";
+import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
+import ResumeCard from "../components/ResumeCard";
+import { extension } from "../extension";
+
+type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean };
+type Result = { status: string; message?: string; missing?: string[] };
+
+export default function JobApply() {
+  const { resume } = useApp();
+  const [url, setUrl] = useState("");
+  const [scan, setScan] = useState<Scan | null>(null);
+  const [values, setValues] = useState<Record<string, Value>>({});
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [stopBeforeSubmit, setStopBeforeSubmit] = useState(false);
+  const [activity, setActivity] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  const log = (step: string) => setActivity(old => [...old, step]);
+
+  async function readPage() {
+    const scanned = await extension<Scan>("job_scan");
+    log(`Found ${scanned.fields.length} fields on “${scanned.title || scanned.url}”`);
+    if (!scanned.fields.length) throw Error("No form fields found. If the site shows an “Apply” button first, click it in the tab, then select Rescan page.");
+    const plan = await api<{ answers: Planned[]; ai_error: string }>("/v1/autofill/plan", { method: "POST", json: { fields: scanned.fields, page_text: scanned.page_text } });
+    if (plan.ai_error) log(plan.ai_error);
+    log(`Prepared answers: ${plan.answers.filter(a => a.status === "profile").length} from your profile, ${plan.answers.filter(a => a.status === "ai").length} AI drafts, ${plan.answers.filter(a => a.status === "needs_you").length} need you`);
+    setValues(Object.fromEntries(plan.answers.map(a => [a.id, a.value])));
+    setStatuses(Object.fromEntries(plan.answers.map(a => [a.id, a.status])));
+    setScan(scanned);
+    if (scanned.captcha) log("This page shows a CAPTCHA. You will need to complete it in the tab.");
+  }
+  async function run(task: () => Promise<void>) {
+    setBusy(true); setError("");
+    try { await task(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
+  const start = () => run(async () => {
+    setActivity([]); setScan(null); setResult(null);
+    if (!resume?.has_resume) throw Error("Upload your résumé first.");
+    await extension("job_open", { url: url.trim() });
+    log("Opened the application in a new tab");
+    await readPage();
+  });
+  const rescan = () => run(readPage);
+
+  const missing = scan ? scan.fields.filter(f => f.required && f.type !== "manual" && isEmpty(values[f.id])) : [];
+  const fillAndContinue = () => run(async () => {
+    if (!scan) return;
+    const answers = scan.fields.filter(f => !isEmpty(values[f.id])).map(f => ({ id: f.id, value: values[f.id] }));
+    const attachment = answers.some(a => a.value === "__resume__") ? await api("/v1/resume/file-base64") : null;
+    const filled = await extension<{ problems: string[] }>("job_fill", { scan_id: scan.scan_id, answers, attachment });
+    log(`Filled ${answers.length} fields` + (filled.problems.length ? `; could not fill: ${filled.problems.join(", ")}` : ""));
+    if (scan.has_submit && !stopBeforeSubmit) {
+      const submitted = await extension<Result>("job_submit");
+      log(submitted.message || submitted.status);
+      setResult(submitted);
+      if (["submitted", "submitted_unconfirmed"].includes(submitted.status)) setScan(null);
+    } else if (scan.has_next) {
+      await extension("job_next");
+      log("Moved to the next page");
+      await readPage();
+    } else {
+      setResult({ status: "filled", message: "Filled. Check the application tab and click its submit button yourself." });
+    }
+  });
+
+  return <>
+    <div className="intro"><span className="eyebrow">JOB APPLICATION AGENT</span><h1>Job applications</h1>
+      <p>Paste an application link. The agent opens it in your browser, reads every field, prepares answers from your résumé, and after your review fills and submits the form.</p></div>
+    <section>
+      <ResumeCard compact />
+      <label htmlFor="job-url">Application link</label>
+      <input id="job-url" type="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://job-boards.greenhouse.io/company/jobs/123" />
+      <p className="hint">Works best on Greenhouse, Lever, Ashby and similar single-page forms. Sites that need an account or show a CAPTCHA will ask you to finish in the tab.</p>
+      <p><button disabled={busy || !url.trim() || !resume?.has_resume} onClick={() => void start()}>{busy && !scan ? "Working…" : "Start agent"}</button>
+        {" "}<button className="secondary" disabled={busy} onClick={() => void rescan()}>Rescan page</button></p>
+      {activity.length > 0 && <div className="agent-activity"><h3>Agent activity</h3><ol>{activity.map((a, i) => <li key={i}>{a}</li>)}</ol></div>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {result && <p className={result.status.startsWith("submitted") ? "success" : "notice"} role="status">{result.message}{result.missing?.length ? " Missing: " + result.missing.join(", ") : ""}</p>}
+    </section>
+    {scan && <section className="review">
+      <h2>Review answers</h2>
+      <p>Check the AI drafts and fill anything marked “Needs your answer”. Nothing is entered on the site until you continue.</p>
+      {scan.fields.map(field => <FieldEditor key={field.id} field={field} value={values[field.id]} status={statuses[field.id]} hasResume={!!resume?.has_resume}
+        onChange={value => setValues(old => ({ ...old, [field.id]: value }))} />)}
+      {scan.has_submit && <label className="inline"><input type="checkbox" checked={stopBeforeSubmit} onChange={e => setStopBeforeSubmit(e.target.checked)} /> Fill only: I will check the tab and submit myself</label>}
+      {missing.length > 0 && <p className="notice">Required fields still empty: {missing.map(f => f.question).join("; ")}</p>}
+      <p><button disabled={busy || missing.length > 0} onClick={() => void fillAndContinue()}>
+        {busy ? "Working…" : scan.has_submit ? (stopBeforeSubmit ? "Fill the form" : "Fill and submit") : scan.has_next ? "Fill and continue" : "Fill the form"}</button></p>
+    </section>}
+  </>;
+}

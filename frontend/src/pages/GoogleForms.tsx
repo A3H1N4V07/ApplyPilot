@@ -1,0 +1,134 @@
+import { useState } from "react";
+import { api, Field, message, Planned } from "../api";
+import { useApp } from "../App";
+import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
+import ResumeCard from "../components/ResumeCard";
+import { extension } from "../extension";
+
+type Question = Field & { section_index: number; manual: boolean; declaration: boolean };
+type ReadValue = { id: string; value: Value };
+type Section = { section_index: number; questions: Question[]; read_back: ReadValue[] };
+type Scanned = { questions: Question[]; section_index: number; scan_token: string };
+
+function isFormUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:") return false;
+    if (url.hostname === "forms.gle") return /^\/[A-Za-z0-9_-]+\/?$/.test(url.pathname);
+    return url.hostname === "docs.google.com" && /^\/forms\/(?:u\/\d+\/)?d\/(?:e\/)?[A-Za-z0-9_-]+\/viewform\/?$/.test(url.pathname);
+  } catch { return false; }
+}
+
+export default function GoogleForms() {
+  const { resume } = useApp();
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [activity, setActivity] = useState<string[]>([]);
+  const [stuck, setStuck] = useState<{ section: Scanned; missing: string[] } | null>(null);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [values, setValues] = useState<Record<string, Value>>({});
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [manualDone, setManualDone] = useState(false);
+  const log = (step: string) => setActivity(old => [...old, step]);
+
+  const answersFor = (questions: Question[], from: Record<string, Value>) => questions.flatMap(q =>
+    q.manual || isEmpty(from[q.id]) ? [] : [{ id: q.id, value: from[q.id] }]);
+
+  async function walk(first: Scanned) {
+    let section = first;
+    for (let count = 0; count < 50; count++) {
+      log(`Section ${section.section_index + 1}: ${section.questions.length} questions`);
+      const fields = section.questions.map(({ id, question, type, options, required }) => ({ id, question, type, options, required }));
+      const plan = fields.length ? await api<{ answers: Planned[]; ai_error: string }>("/v1/autofill/plan", { method: "POST", json: { fields } }) : { answers: [], ai_error: "" };
+      if (plan.ai_error) log(plan.ai_error);
+      const planned = Object.fromEntries(plan.answers.map(a => [a.id, a.value]));
+      setValues(old => ({ ...old, ...planned }));
+      setStatuses(old => ({ ...old, ...Object.fromEntries(plan.answers.map(a => [a.id, a.status])) }));
+      await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, planned).filter(a => !section.questions.find(q => q.id === a.id)?.declaration) });
+      const next = await extension("advance");
+      if (next.status === "needs_input") { setStuck({ section, missing: next.missing || [] }); return; }
+      if (next.status === "final") {
+        setSections(next.sections);
+        setValues(old => ({ ...old, ...Object.fromEntries(next.sections.flatMap((s: Section) => s.read_back.map(r => [r.id, r.value]))) }));
+        log("Reached the last section. Review and submit.");
+        return;
+      }
+      section = next.section;
+    }
+    throw Error("Stopped after 50 sections. Finish the form in the tab.");
+  }
+  async function run(task: () => Promise<void>) {
+    setBusy(true); setError(""); setNote("");
+    try { await task(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
+  const start = () => run(async () => {
+    setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({});
+    const ping = await extension("ping");
+    if ((ping.protocol || 0) < 3) throw Error("Your ApplyPilot extension is outdated. Reload it in chrome://extensions and refresh this page.");
+    const opened = await extension("open", { url: url.trim() });
+    log("Opened the form in your signed-in browser");
+    if (opened.needs_sign_in) { setNote("Sign in to Google in the form tab, return to the form, then select Continue scan."); return; }
+    await walk(await extension("scan"));
+  });
+  const rescan = () => run(async () => { setStuck(null); await walk(await extension("scan")); });
+  const continueStuck = () => run(async () => {
+    if (!stuck) return;
+    const { section } = stuck;
+    await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, values), confirm_declarations: true });
+    const next = await extension("advance");
+    if (next.status === "needs_input") { setStuck({ section, missing: next.missing || [] }); setNote("Google did not move on. Complete the required items."); return; }
+    setStuck(null);
+    if (next.status === "final") { setSections(next.sections); return; }
+    await walk(next.section);
+  });
+
+  const all = sections.flatMap(s => s.questions);
+  const unresolved = all.filter(q => q.required && isEmpty(values[q.id]) && !(q.manual && manualDone));
+  const submit = () => run(async () => {
+    const reviewed = await extension("apply_review", { answers: answersFor(all, values), confirm_declarations: true, manual_confirmed: manualDone });
+    if (reviewed.status === "branch_changed") { setSections([]); log("Your edit changed which sections the form shows. Reading again…"); await walk(await extension("scan")); return; }
+    if (reviewed.status === "needs_input" || reviewed.unresolved?.length) { setSections(reviewed.sections || sections); throw Error("Some required answers are still missing. Check the form tab."); }
+    const approval = await extension("prepare_submit");
+    const submitted = await extension("submit", { approval_hash: approval.approval_hash });
+    log(submitted.status === "submitted" ? "Google confirmed the response." : "Submission status is uncertain.");
+    setNote(submitted.message);
+    if (submitted.status === "submitted") setSections([]);
+  });
+
+  const editor = (q: Question) => <FieldEditor key={q.id} field={q} value={values[q.id]} status={statuses[q.id]} hasResume={false}
+    onChange={value => setValues(old => ({ ...old, [q.id]: value }))} />;
+
+  return <>
+    <div className="intro"><span className="eyebrow">GOOGLE FORMS AGENT</span><h1>Google Forms</h1>
+      <p>Paste a Google Form link. The agent fills every section from your résumé in your own signed-in browser, then shows one review screen before submitting.</p></div>
+    <section>
+      <ResumeCard compact />
+      <label htmlFor="form-url">Google Form link</label>
+      <input id="form-url" type="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://forms.gle/… or https://docs.google.com/forms/d/e/…/viewform" />
+      {url.trim() && !isFormUrl(url) && <p className="notice">Paste the full responder link (it ends in /viewform, or starts with forms.gle).</p>}
+      <p><button disabled={busy || !isFormUrl(url) || !resume?.has_resume} onClick={() => void start()}>{busy ? "Working…" : "Start agent"}</button>
+        {" "}<button className="secondary" disabled={busy} onClick={() => void rescan()}>Continue scan</button></p>
+      {activity.length > 0 && <div className="agent-activity"><h3>Agent activity</h3><ol>{activity.map((a, i) => <li key={i}>{a}</li>)}</ol></div>}
+      {note && <p className="notice" role="status">{note}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+
+    {stuck && <section className="review">
+      <h2>Section {stuck.section.section_index + 1} needs you</h2>
+      {stuck.missing.length > 0 && <p className="notice">Google requires: {stuck.missing.join("; ")}</p>}
+      {stuck.section.questions.map(editor)}
+      <p><button disabled={busy} onClick={() => void continueStuck()}>Fill and continue</button></p>
+    </section>}
+
+    {sections.length > 0 && <section className="review">
+      <h2>Review and submit</h2>
+      <p>These are the values now in the form. Edit anything, then submit once.</p>
+      {sections.map(s => <div key={s.section_index}><h3>Section {s.section_index + 1}</h3>{s.questions.map(editor)}</div>)}
+      {all.some(q => q.manual && q.required) && <label className="inline"><input type="checkbox" checked={manualDone} onChange={e => setManualDone(e.target.checked)} /> I completed the manual fields in the form tab</label>}
+      {unresolved.length > 0 && <p className="notice">Still required: {unresolved.map(q => q.question).join("; ")}</p>}
+      <p><button disabled={busy || unresolved.length > 0} onClick={() => void submit()}>{busy ? "Submitting…" : "Submit form"}</button></p>
+    </section>}
+  </>;
+}

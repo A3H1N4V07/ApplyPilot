@@ -132,3 +132,24 @@ input:focus-visible {
 summary{color:#acd9c6}.account-dropdown summary{color:#e8f0ed}
 
 .agent-activity{padding:14px 18px;background:#25352d;border-radius:10px;margin:16px 0}.agent-activity ol{margin:8px 0 0;padding-left:22px}.agent-activity li{padding:3px 0;color:#c5dfd2}
+
+/* Agent pages */
+.app-sidebar a.active{background:#2c4439;color:#b9e8d4;font-weight:700}
+.hint{font-size:13px;color:#9fb3ac;margin:6px 0}
+.success{color:#a9e8c4}
+.chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#2c4439;color:#b9e8d4;margin-left:6px;vertical-align:middle}
+.chip.ai{background:#3b3a24;color:#f0dc9a}.chip.needs_you,.chip.confirm{background:#4a2d2a;color:#ffc3b8}.chip.manual{background:#33363a;color:#cfd6da}
+.field-row{padding:4px 0 10px;border-bottom:1px solid #31403a}.field-row.missing label{color:#ffc3b8}
+label.inline,.choices label{display:flex;gap:8px;align-items:center;font-weight:400;margin:8px 0}
+.choices{display:flex;flex-wrap:wrap;gap:4px 18px}
+.file-button input{position:absolute;width:1px;height:1px;opacity:0}
+.button-like{display:inline-block;padding:10px 16px;border-radius:8px;font-weight:600;cursor:pointer}
+.file-button{display:inline-block;margin:8px 0;font-weight:600}
+.resume-line{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.facts dt{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#a9d9c4}.facts dd{margin:2px 0 0;overflow-wrap:anywhere}
+.resume-text{white-space:pre-wrap;font-size:13px;max-height:320px;overflow:auto;background:#182125;padding:12px;border-radius:8px}
+.template-list article{display:block}
+.checklist{list-style:none;padding:0}.checklist li{padding:6px 0}.checklist li.ok::before{content:"✓ ";color:#a9e8c4}.checklist li.todo::before{content:"• ";color:#e5c58b}
+.answer{white-space:pre-wrap;color:#e8f0ed}
+code{background:#182125;padding:1px 5px;border-radius:4px;font-size:13px}
