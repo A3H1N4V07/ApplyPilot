@@ -56,6 +56,32 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(TestClient(app).get("/v1/auth/config").json()["mode"], "google")
 
 
+class AuthModeTests(unittest.TestCase):
+    def test_auto_mode_uses_google_when_client_id_is_set(self):
+        fresh_workspace()
+        with mock.patch.dict(os.environ, {"GOOGLE_CLIENT_ID": "client-id"}):
+            os.environ.pop("AUTH_MODE", None)
+            config = TestClient(app).get("/v1/auth/config").json()
+            self.assertEqual((config["mode"], config["google_client_id"]), ("google", "client-id"))
+            self.assertEqual(TestClient(app, headers={"Origin": ORIGIN}).post("/v1/auth/local").status_code, 404)
+        with mock.patch.dict(os.environ):
+            os.environ.pop("AUTH_MODE", None)
+            os.environ.pop("GOOGLE_CLIENT_ID", None)
+            self.assertEqual(TestClient(app).get("/v1/auth/config").json()["mode"], "local")
+
+    def test_secrets_are_generated_locally_but_required_when_hosted(self):
+        from app import config
+
+        fresh_workspace()
+        with mock.patch.dict(os.environ, {"AUTH_MODE": "google"}):
+            first = config.session_secret()
+            self.assertEqual(first, config.session_secret())  # persisted, stable across calls
+            self.assertTrue(config.fernet())
+            with mock.patch.dict(os.environ, {"RENDER": "true"}):
+                with self.assertRaises(RuntimeError):
+                    config.session_secret()
+
+
 class ResumeProfileTests(unittest.TestCase):
     def test_upload_extracts_facts_and_fills_profile(self):
         client = signed_in_client()
@@ -71,24 +97,38 @@ class ResumeProfileTests(unittest.TestCase):
 
 
 class TemplateTests(unittest.TestCase):
-    def test_starters_include_four_roles_and_validate_placeholders(self):
+    def test_every_user_gets_one_template_per_role(self):
         client = signed_in_client()
         listed = client.get("/v1/templates").json()
-        self.assertEqual(sorted(t["role"] for t in listed["templates"]), ["ai_ml", "backend", "frontend", "full_stack"])
-        bad = client.post("/v1/templates", json={"role": "backend", "name": "X", "subject": "Hi {{salary}}", "body": "x"})
-        self.assertEqual(bad.status_code, 422)
-        made = client.post("/v1/templates", json={"role": "other", "name": "DevOps", "subject": "{{role}} at {{company}}", "body": "Hi"}).json()
-        self.assertEqual(client.put(f"/v1/templates/{made['id']}", json={**made, "name": "SRE"}).json()["name"], "SRE")
-        self.assertTrue(client.delete(f"/v1/templates/{made['id']}").json()["deleted"])
+        self.assertEqual([t["role"] for t in listed["templates"]], ["ai_ml", "backend", "frontend", "full_stack"])
+        self.assertEqual([t["name"] for t in listed["templates"]], ["AI / ML Engineer", "Backend Developer", "Frontend Developer", "Full Stack Engineer"])
+        self.assertEqual(listed["defaults"]["backend"]["subject"], listed["templates"][1]["subject"])
+
+    def test_save_and_reset_a_role_template(self):
+        client = signed_in_client()
+        saved = client.put("/v1/templates/backend", json={"subject": "Hi {{company}}", "body": "I want the {{role}} job at {{company}}.\n{{phone}}"}).json()
+        self.assertEqual(saved["subject"], "Hi {{company}}")
+        again = {t["role"]: t for t in client.get("/v1/templates").json()["templates"]}
+        self.assertEqual(again["backend"]["body"], "I want the {{role}} job at {{company}}.\n{{phone}}")
+        self.assertEqual(len(again), 4)  # still one per role
+        reset = client.post("/v1/templates/backend/reset").json()
+        self.assertTrue(reset["body"].startswith("Dear Hiring Team"))
+        self.assertEqual(client.put("/v1/templates/other", json={"subject": "x", "body": "y"}).status_code, 404)
+
+    def test_rejects_unknown_or_broken_placeholders(self):
+        client = signed_in_client()
+        for subject, body in [("Hi {{salary}}", "x"), ("ok", "Hello {{name"), ("ok", "{{company}} }}")]:
+            self.assertEqual(client.put("/v1/templates/ai_ml", json={"subject": subject, "body": body}).status_code, 422, (subject, body))
 
     def test_templates_are_private_per_user(self):
         first = signed_in_client()
-        template_id = first.get("/v1/templates").json()["templates"][0]["id"]
+        first.put("/v1/templates/backend", json={"subject": "Mine {{company}}", "body": "Private text"})
         second = client_for_new_user("google:someone-else")
-        self.assertEqual(second.delete(f"/v1/templates/{template_id}").status_code, 404)
         self.assertEqual(second.get("/v1/resume").json(), {"has_resume": False})
-        self.assertEqual(len(second.get("/v1/templates").json()["templates"]), 4)  # their own starters
-        self.assertEqual(len(first.get("/v1/templates").json()["templates"]), 4)
+        theirs = {t["role"]: t for t in second.get("/v1/templates").json()["templates"]}
+        self.assertTrue(theirs["backend"]["body"].startswith("Dear Hiring Team"))
+        mine = {t["role"]: t for t in first.get("/v1/templates").json()["templates"]}
+        self.assertEqual(mine["backend"]["body"], "Private text")
 
 
 class FakeGoogle:
@@ -138,13 +178,33 @@ class EmailAgentTests(unittest.TestCase):
             response = self.client.get(f"/v1/email/gmail/callback?state={state}&code=abc", follow_redirects=False)
         self.assertIn("gmail=connected", response.headers["location"])
 
+    def preview(self, role, **extra):
+        return self.client.post("/v1/email/preview", json={"recipient": "hr@acme.com", "company": "Acme", "role": role, **extra}).json()
+
     def test_preview_picks_template_by_role(self):
-        preview = self.client.post("/v1/email/preview", json={"recipient": "hr@acme.com", "company": "Acme", "role": "Machine Learning Engineer"}).json()
-        self.assertEqual(preview["template"]["role"], "ai_ml")
-        self.assertEqual(preview["subject"], "Application for Machine Learning Engineer at Acme - Maya Rao")
-        self.assertIn("+91 98765 43210", preview["body"])
-        full_stack = self.client.post("/v1/email/preview", json={"recipient": "hr@acme.com", "company": "Acme", "role": "Full-Stack Developer"}).json()
-        self.assertEqual(full_stack["template"]["role"], "full_stack")
+        ai = self.preview("Machine Learning Engineer")
+        self.assertEqual((ai["template"]["role"], ai["matched"]), ("ai_ml", True))
+        self.assertEqual(ai["subject"], "Application for Machine Learning Engineer at Acme - Maya Rao")
+        self.assertIn("+91 98765 43210", ai["body"])
+        self.assertEqual(self.preview("Full-Stack Developer")["template"]["role"], "full_stack")
+        self.assertEqual(self.preview("React Frontend Developer")["template"]["role"], "frontend")
+        self.assertEqual(self.preview("Backend Developer")["template"]["role"], "backend")
+
+    def test_preview_uses_your_saved_template_with_dynamic_company_and_role(self):
+        self.client.put("/v1/templates/backend", json={"subject": "{{name}} for {{role}} @ {{company}}", "body": "Hello {{company}} team,\nI would love the {{role}} role."})
+        mail = self.preview("Python Backend Engineer")
+        self.assertEqual(mail["subject"], "Maya Rao for Python Backend Engineer @ Acme")
+        self.assertEqual(mail["body"], "Hello Acme team,\nI would love the Python Backend Engineer role.")
+        other = self.client.post("/v1/email/preview", json={"recipient": "x@globex.com", "company": "Globex", "role": "Python Backend Engineer"}).json()
+        self.assertEqual(other["subject"], "Maya Rao for Python Backend Engineer @ Globex")
+
+    def test_unmatched_role_falls_back_and_manual_choice_wins(self):
+        unknown = self.preview("Product Designer")
+        self.assertEqual((unknown["template"]["role"], unknown["matched"]), ("full_stack", False))
+        chosen = self.preview("Product Designer", template_role="frontend")
+        self.assertEqual((chosen["template"]["role"], chosen["matched"]), ("frontend", True))
+        bad = self.client.post("/v1/email/preview", json={"recipient": "hr@acme.com", "company": "A", "role": "B", "template_role": "nope"})
+        self.assertEqual(bad.status_code, 422)
 
     def test_send_attaches_resume_and_blocks_duplicates(self):
         fake = FakeGoogle()

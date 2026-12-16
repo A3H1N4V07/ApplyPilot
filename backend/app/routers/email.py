@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.auth import current_user
-from app.db import EmailLog, GmailAccount, OAuthState, Resume, Template, User, get_session, now
+from app.db import EmailLog, GmailAccount, OAuthState, Resume, User, get_session, now
 from app.resume_parser import MAX_FILE_BYTES
-from app.routers.templates import render, seed_starters
+from app.routers.templates import ROLES, ensure_roles, render
 from app.validation import email_address, single_line
 
 router = APIRouter(prefix="/v1/email", tags=["email"])
@@ -42,8 +42,8 @@ def aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def guess_role(title: str) -> str:
-    return next((role for role, pattern in ROLE_HINTS if re.search(pattern, title, re.I)), "other")
+def guess_role(title: str) -> str | None:
+    return next((role for role, pattern in ROLE_HINTS if re.search(pattern, title, re.I)), None)
 
 
 # ---------- Gmail connection ----------
@@ -143,7 +143,7 @@ class PreviewInput(BaseModel):
     recipient: str = Field(min_length=3, max_length=254)
     company: str = Field(min_length=1, max_length=120)
     role: str = Field(min_length=1, max_length=120)
-    template_id: str = Field(default="", max_length=40)
+    template_role: str = Field(default="", pattern="^(" + "|".join(ROLES) + ")?$")
 
     @field_validator("recipient")
     @classmethod
@@ -158,16 +158,13 @@ class PreviewInput(BaseModel):
 
 @router.post("/preview")
 def preview(data: PreviewInput, user: User = Depends(current_user), session: Session = Depends(get_session)):
-    seed_starters(session, user)
-    templates = list(session.scalars(select(Template).where(Template.user_id == user.id)))
-    template = next((t for t in templates if t.id == data.template_id), None)
-    if data.template_id and template is None:
-        raise HTTPException(404, "Template not found.")
-    if template is None:
-        role = guess_role(data.role)
-        template = next((t for t in templates if t.role == role), None) or (templates[0] if templates else None)
-    if template is None:
-        raise HTTPException(409, "Create a template on the Profile page first.")
+    templates = ensure_roles(session, user)
+    if data.template_role:
+        role, matched = data.template_role, True
+    else:
+        guessed = guess_role(data.role)
+        role, matched = guessed or "full_stack", guessed is not None
+    template = templates[role]
     resume = session.get(Resume, user.id)
     profile = resume.profile if resume else {}
     account = session.get(GmailAccount, user.id)
@@ -184,7 +181,8 @@ def preview(data: PreviewInput, user: User = Depends(current_user), session: Ses
         "recipient": data.recipient,
         "subject": render(template.subject, values)[:200],
         "body": render(template.body, values),
-        "template": {"id": template.id, "name": template.name, "role": template.role},
+        "template": {"role": role, "name": ROLES[role]},
+        "matched": matched,
         "resume": {"filename": resume.filename} if resume else None,
         "sender": account.email if account else "",
     }

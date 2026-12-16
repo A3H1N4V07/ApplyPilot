@@ -1,4 +1,4 @@
-"""Email templates per role, with {{placeholders}} filled from your profile and the job."""
+"""One email template per role, with {{placeholders}} filled from your profile and the job."""
 
 import re
 import secrets
@@ -18,12 +18,12 @@ ROLES = {
     "ai_ml": "AI / ML Engineer",
     "backend": "Backend Developer",
     "frontend": "Frontend Developer",
-    "full_stack": "Full Stack Developer",
-    "other": "Other",
+    "full_stack": "Full Stack Engineer",
 }
 PLACEHOLDERS = {"name", "email", "phone", "linkedin", "github", "company", "role"}
 VARIABLE = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 
+SUBJECT = "Application for {{role}} at {{company}} - {{name}}"
 _BODY = (
     "Dear Hiring Team,\n\n"
     "I am writing to apply for the {{role}} position at {{company}}. {focus}\n\n"
@@ -31,30 +31,37 @@ _BODY = (
     "Thank you for your time and consideration.\n\n"
     "Best regards,\n{{name}}\n{{email}}\n{{phone}}"
 )
-STARTERS = {
+FOCUS = {
     "ai_ml": "I enjoy building machine learning and LLM-powered systems, from data preparation and model evaluation to deploying them behind reliable APIs.",
     "backend": "I enjoy designing reliable APIs, data models and services, with a focus on clean code, testing and performance.",
     "frontend": "I enjoy building fast, accessible user interfaces and turning designs into polished, maintainable components.",
     "full_stack": "I enjoy owning features end to end, from the database and API to a polished, accessible user interface.",
 }
+DEFAULTS = {role: {"subject": SUBJECT, "body": _BODY.replace("{focus}", FOCUS[role])} for role in ROLES}
 
 
-def seed_starters(session: Session, user: User) -> None:
-    if session.scalar(select(Template.id).where(Template.user_id == user.id).limit(1)):
-        return
-    for role, focus in STARTERS.items():
-        session.add(Template(
-            id=secrets.token_urlsafe(12), user_id=user.id, role=role, name=ROLES[role],
-            subject="Application for {{role}} at {{company}} - {{name}}", body=_BODY.replace("{focus}", focus),
-        ))
-    session.commit()
+def ensure_roles(session: Session, user: User) -> dict[str, Template]:
+    """Every user always has one template per role; missing ones start from the default text."""
+    existing: dict[str, Template] = {}
+    for template in session.scalars(select(Template).where(Template.user_id == user.id).order_by(Template.id)):
+        existing.setdefault(template.role, template)
+    created = False
+    for role in ROLES:
+        if role not in existing:
+            existing[role] = Template(id=secrets.token_urlsafe(12), user_id=user.id, role=role, name=ROLES[role], **DEFAULTS[role])
+            session.add(existing[role])
+            created = True
+    if created:
+        session.commit()
+    return {role: existing[role] for role in ROLES}
 
 
 def validate_placeholders(value: str) -> str:
     for variable in VARIABLE.findall(value):
         if variable not in PLACEHOLDERS:
             raise ValueError("Unknown placeholder {{" + variable + "}}. Use: " + ", ".join("{{%s}}" % p for p in sorted(PLACEHOLDERS)))
-    if "{{" in VARIABLE.sub("", value) or "}}" in VARIABLE.sub("", value):
+    leftover = VARIABLE.sub("", value)
+    if "{{" in leftover or "}}" in leftover:
         raise ValueError("A placeholder is not closed properly.")
     return value
 
@@ -71,12 +78,10 @@ def render(text: str, values: dict) -> str:
 
 
 class TemplateInput(BaseModel):
-    role: str = Field(pattern="^(" + "|".join(ROLES) + ")$")
-    name: str = Field(min_length=1, max_length=120)
     subject: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=10000)
 
-    @field_validator("name", "subject")
+    @field_validator("subject")
     @classmethod
     def _single(cls, value):
         return single_line(value)
@@ -88,42 +93,37 @@ class TemplateInput(BaseModel):
 
 
 def as_json(template: Template) -> dict:
-    return {"id": template.id, "role": template.role, "name": template.name, "subject": template.subject, "body": template.body}
+    return {"id": template.id, "role": template.role, "name": ROLES.get(template.role, template.name), "subject": template.subject, "body": template.body}
 
 
-def owned(session: Session, user: User, template_id: str) -> Template:
-    template = session.get(Template, template_id)
-    if template is None or template.user_id != user.id:
-        raise HTTPException(404, "Template not found.")
-    return template
+def check_role(role: str) -> str:
+    if role not in ROLES:
+        raise HTTPException(404, "Unknown role.")
+    return role
 
 
 @router.get("")
 def list_templates(user: User = Depends(current_user), session: Session = Depends(get_session)):
-    seed_starters(session, user)
-    rows = session.scalars(select(Template).where(Template.user_id == user.id).order_by(Template.role, Template.name))
-    return {"roles": ROLES, "placeholders": sorted(PLACEHOLDERS), "templates": [as_json(row) for row in rows]}
+    templates = ensure_roles(session, user)
+    return {
+        "roles": ROLES,
+        "placeholders": sorted(PLACEHOLDERS),
+        "defaults": DEFAULTS,
+        "templates": [as_json(templates[role]) for role in ROLES],
+    }
 
 
-@router.post("")
-def create_template(data: TemplateInput, user: User = Depends(current_user), session: Session = Depends(get_session)):
-    template = Template(id=secrets.token_urlsafe(12), user_id=user.id, **data.model_dump())
-    session.add(template)
+@router.put("/{role}")
+def save_template(role: str, data: TemplateInput, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    template = ensure_roles(session, user)[check_role(role)]
+    template.subject, template.body, template.name = data.subject, data.body, ROLES[role]
     session.commit()
     return as_json(template)
 
 
-@router.put("/{template_id}")
-def update_template(template_id: str, data: TemplateInput, user: User = Depends(current_user), session: Session = Depends(get_session)):
-    template = owned(session, user, template_id)
-    for key, value in data.model_dump().items():
-        setattr(template, key, value)
+@router.post("/{role}/reset")
+def reset_template(role: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    template = ensure_roles(session, user)[check_role(role)]
+    template.subject, template.body = DEFAULTS[role]["subject"], DEFAULTS[role]["body"]
     session.commit()
     return as_json(template)
-
-
-@router.delete("/{template_id}")
-def delete_template(template_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
-    session.delete(owned(session, user, template_id))
-    session.commit()
-    return {"deleted": True}

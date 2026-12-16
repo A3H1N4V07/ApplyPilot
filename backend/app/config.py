@@ -18,10 +18,15 @@ def env(name: str, default: str = "") -> str:
 
 
 def auth_mode() -> str:
-    """'local' (single user on this computer) or 'google' (hosted sign-in)."""
-    mode = env("AUTH_MODE", "local").lower()
+    """'google' (sign in with Google) or 'local' (single user on this computer).
+
+    AUTH_MODE=auto (the default) uses Google sign-in whenever GOOGLE_CLIENT_ID is set.
+    """
+    mode = env("AUTH_MODE", "auto").lower()
+    if mode == "auto":
+        return "google" if google_client_id() else "local"
     if mode not in {"local", "google"}:
-        raise RuntimeError("AUTH_MODE must be 'local' or 'google'.")
+        raise RuntimeError("AUTH_MODE must be 'auto', 'local' or 'google'.")
     return mode
 
 
@@ -54,9 +59,14 @@ def frontend_url() -> str:
     return env("FRONTEND_URL", allowed_origins()[0] if allowed_origins() else "http://localhost:5173").rstrip("/")
 
 
+def secrets_required() -> bool:
+    """Hosted deployments (Render sets RENDER) must configure secrets: their disk is wiped on restart."""
+    return env("REQUIRE_SECRETS").lower() == "true" or bool(env("RENDER"))
+
+
 def _local_secret(name: str, generate) -> str:
-    """Hosted mode must configure secrets; local mode keeps one in DATA_DIR."""
-    if auth_mode() == "google":
+    """On your own computer a secret is generated once and kept in DATA_DIR."""
+    if secrets_required():
         raise RuntimeError(f"Set the {name} environment variable.")
     path = data_dir() / name.lower()
     if not path.exists():
