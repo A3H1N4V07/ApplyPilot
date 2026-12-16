@@ -63,9 +63,20 @@ FILE_FIXTURE = r"""() => {
   const submit = document.createElement('div'); submit.setAttribute('role','button'); submit.textContent = 'Submit'; document.body.append(submit);
 }"""
 
+RELOAD_FORM = "https://docs.google.com/forms/d/e/applypilotreload/viewform"
+RELOAD_PAGE = """<html><body><script>
+const two = location.search.includes('page=2');
+const row = (title, field) => { const r = document.createElement('div'); r.setAttribute('role','listitem'); const h = document.createElement('div'); h.setAttribute('role','heading'); h.textContent = title; r.append(h, field); document.body.append(r); };
+const input = document.createElement('input'); input.type = 'text';
+const button = document.createElement('div'); button.setAttribute('role','button');
+if (two) { row('City', input); button.textContent = 'Submit'; }
+else { input.required = true; row('Name *', input); button.textContent = 'Next'; button.onclick = () => { if (input.value) location.href = location.pathname + '?page=2'; }; }
+document.body.append(button);
+</script></body></html>"""
+
 
 def main():
-    server = Server({"/picker": PICKER})  # the fixture script builds the form; /picker is a mock file picker
+    server = Server({"/picker": PICKER, "/forms/d/e/applypilotreload/viewform": RELOAD_PAGE})  # the fixture script builds the form; /picker is a mock file picker
     with tempfile.TemporaryDirectory(prefix="applypilot-extension-") as profile, sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
             profile, headless=True, channel="chromium",
@@ -123,7 +134,13 @@ def main():
             filled = command("fill", scan_token=upload_scan["scan_token"], answers=[{"id": "0:0", "value": "__resume__"}], attachment=attachment)
             assert filled["status"] == "filled" and not filled["problems"], filled
             assert filled["read_back"][0]["value"] == "Test Resume.pdf", filled
-            print(json.dumps({"sections": 2, "read_back": True, "approval": "single use", "submitted": submitted["status"], "file_upload": "ok"}))
+            # A form that reloads the whole page on Next must still move on to the next section.
+            assert command("open", url=RELOAD_FORM)["status"] == "opened"
+            reload_scan = command("scan")
+            command("fill", scan_token=reload_scan["scan_token"], answers=[{"id": "0:0", "value": "Asha"}])
+            moved = command("advance")
+            assert moved["status"] == "advanced" and moved["section"]["questions"][0]["question"] == "City", moved
+            print(json.dumps({"sections": 2, "read_back": True, "approval": "single use", "submitted": submitted["status"], "file_upload": "ok", "page_reload": "ok"}))
         finally:
             context.close()
             server.close()

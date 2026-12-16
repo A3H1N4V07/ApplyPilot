@@ -35,6 +35,25 @@ async function formMessage(tabId, action, data = {}) {
   if (!result || result.error) throw Error(result?.error || "Reload the form tab and try again.");
   return result;
 }
+const PAGE_GONE = /message channel closed|receiving end does not exist|could not establish connection|frame with id|no tab with id/i;
+/* Some forms reload the page on Next, which closes the message channel. Wait for the new page and scan it. */
+async function advanceOrFollow(tabId, current) {
+  try { return await formMessage(tabId, "advance", { snapshot: current }); }
+  catch (error) {
+    if (!PAGE_GONE.test(error.message || "")) throw error;
+    await new Promise(resolve => setTimeout(resolve, 600));
+    await tabReady(tabId);
+    let section;
+    for (let attempt = 0; attempt < 12 && !section; attempt++) {
+      try { section = await formMessage(tabId, "scan", { section_index: current.section_index + 1 }); }
+      catch { await new Promise(resolve => setTimeout(resolve, 500)); }   // content script not ready yet
+    }
+    if (!section) throw Error("The form page reloaded and could not be read. Select Continue scan.");
+    const titles = items => items.map(q => q.question).join("|");
+    if (titles(section.questions) === titles(current.questions)) return { status: "needs_input", missing: ["The form did not move to the next section. Check the form tab."] };
+    return { status: "advanced", read_back: current.read_back || [], section };
+  }
+}
 async function receipt(tabId) {
   for (let attempt = 0; attempt < 20; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 250));
@@ -112,7 +131,7 @@ async function handle(message) {
   }
   if (action === "advance") {
     if (!session.current) throw Error("Scan the section first.");
-    const result = await formMessage(session.tabId, "advance", { snapshot: session.current });
+    const result = await advanceOrFollow(session.tabId, session.current);
     if (result.status === "needs_input") return result;
     const completed = { section_index: session.current.section_index, questions: session.current.questions, read_back: result.read_back || session.current.read_back || [] };
     if (result.status === "final") {
@@ -144,7 +163,7 @@ async function handle(message) {
       if (!sameQuestions(current.questions, expected[index].questions)) throw Error("The form branch changed. Start a fresh scan.");
       const answers = message.answers.filter(item => current.questions.some(q => q.id === item.id));
       const filled = await formMessage(session.tabId, "fill", { snapshot: current, answers, confirm_declarations: message.confirm_declarations === true });
-      const next = await formMessage(session.tabId, "advance", { snapshot: current });
+      const next = await advanceOrFollow(session.tabId, current);
       if (next.status === "needs_input") {
         await save({ ...session, sections: revised, current: { ...current, read_back: filled.read_back, scanToken: token() }, final: false, approval: null });
         return { status: "needs_input", missing: next.missing, section: current };

@@ -140,11 +140,15 @@ async function attachFile(row, question, attachment) {
     button.click();
     const frame = await waitFor(() => [...document.querySelectorAll("iframe")].find(el => /picker/i.test((el.src || "") + " " + el.className) && visible(el)), 10000);
     if (!frame) throw Error("Google's file picker did not open. Attach the résumé in the form tab.");
+    const where = (frame.src || "").replace(/[?#].*$/, "").slice(0, 90) || "(no src)";
     const result = await new Promise(resolve => {
-      const timer = setTimeout(() => { removeEventListener("message", listener); resolve({ error: "The file picker did not respond." }); }, 30000);
+      let acked = false;
+      const finish = value => { clearTimeout(ackTimer); clearTimeout(timer); removeEventListener("message", listener); resolve(value); };
+      const ackTimer = setTimeout(() => { if (!acked) finish({ error: "The picker never answered (picker frame: " + where + "). Attach the résumé in the form tab." }); }, 8000);
+      const timer = setTimeout(() => finish({ error: "The file picker did not finish (picker frame: " + where + "). Attach the résumé in the form tab." }), 40000);
       const listener = event => {
-        if (event.data?.applypilot !== "picker-result") return;
-        clearTimeout(timer); removeEventListener("message", listener); resolve(event.data);
+        if (event.data?.applypilot === "picker-ack") acked = true;
+        else if (event.data?.applypilot === "picker-result") finish(event.data);
       };
       addEventListener("message", listener);
       const post = () => frame.contentWindow?.postMessage({ applypilot: "picker-upload", file: attachment }, "*");

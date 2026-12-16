@@ -8,7 +8,7 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     { "matches": ["https://docs.google.com/forms/*"], "js": ["content.js"], "run_at": "document_idle" },
-    { "matches": ["https://docs.google.com/picker*", "https://docs.google.com/*/picker*"], "js": ["picker.js"], "all_frames": true, "run_at": "document_idle" },
+    { "matches": ["https://*.google.com/*picker*"], "js": ["picker.js"], "all_frames": true, "run_at": "document_idle" },
     { "matches": ["http://localhost:5173/*", "http://127.0.0.1:5173/*"], "js": ["bridge.js"], "run_at": "document_start" }
   ],
   "externally_connectable": { "matches": ["http://localhost:5173/*", "http://127.0.0.1:5173/*"] }

@@ -14,13 +14,23 @@
     if (el) el.click();
     return !!el;
   };
+  /* Pickers with a "Drag a file here" area accept a drop even when there is no file input to reach. */
+  function dropFile(file) {
+    const zone = [...document.querySelectorAll("div,section")].reverse().find(el => visible(el) && /drag (a |and drop )?files?/i.test(el.innerText || "") && el.innerText.length < 120) || document.body;
+    const bytes = Uint8Array.from(atob(file.base64), char => char.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], file.name, { type: file.type }));
+    for (const type of ["dragenter", "dragover", "drop"]) zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    return true;
+  }
   async function handle(file) {
     if (!input()) clickText(/^(browse|select files? from your device|upload)$/i);
     const field = await waitFor(input, 4000);
     if (!field) {
       const children = [...document.querySelectorAll("iframe")];
       if (children.length) { for (const child of children) child.contentWindow?.postMessage({ applypilot: "picker-upload", file }, "*"); return; }
-      return reply({ error: "The file picker has no file input I can use. Attach the résumé in the form tab." });
+      dropFile(file);
+      return reply({ ok: true });
     }
     const bytes = Uint8Array.from(atob(file.base64), char => char.charCodeAt(0));
     const transfer = new DataTransfer();
@@ -33,8 +43,9 @@
   }
   window.addEventListener("message", event => {
     const data = event.data;
-    if (data?.applypilot === "picker-result" && event.source !== parent) { parent.postMessage(data, "*"); return; }   // from a nested frame
+    if (["picker-result", "picker-ack"].includes(data?.applypilot) && event.source !== parent) { parent.postMessage(data, "*"); return; }   // from a nested frame
     if (data?.applypilot !== "picker-upload" || typeof data.file?.base64 !== "string") return;
+    parent.postMessage({ applypilot: "picker-ack" }, "*");
     handle(data.file).catch(error => reply({ error: error.message || "Upload failed." }));
   });
 })();
