@@ -17,6 +17,7 @@ FIXTURE = r"""() => {
     window.section = number;
     const body = document.body; body.replaceChildren();
     const row = document.createElement('div'); row.setAttribute('role','listitem');
+    row.append(Object.assign(document.createElement('div'), { role: 'alert' }));
     const heading = document.createElement('div'); heading.setAttribute('role','heading');
     if (number === 1) {
       heading.textContent = 'Why this role? *';
@@ -49,9 +50,22 @@ FIXTURE = r"""() => {
   window.renderSection(1);
 }"""
 
+PICKER = """<html><body><div>Drag a file here</div><button id="b">Browse</button>
+<script>document.getElementById('b').onclick = () => { if (!document.getElementById('f')) { const f = document.createElement('input'); f.type='file'; f.id='f'; f.onchange = () => parent.parent.postMessage({ uploadedName: f.files[0].name }, '*'); document.body.append(f); } };</script></body></html>"""
+FILE_FIXTURE = r"""() => {
+  document.body.replaceChildren();
+  const row = document.createElement('div'); row.setAttribute('role','listitem');
+  const heading = document.createElement('div'); heading.setAttribute('role','heading'); heading.textContent = 'Resume *';
+  const add = document.createElement('div'); add.setAttribute('role','button'); add.textContent = 'Add file';
+  add.onclick = () => { const frame = document.createElement('iframe'); frame.src = '/picker?protocol=test'; frame.style.cssText = 'width:300px;height:200px'; document.body.append(frame); };
+  addEventListener('message', event => { if (event.data?.uploadedName) { document.querySelector('iframe')?.remove(); const done = document.createElement('div'); done.textContent = event.data.uploadedName; row.append(done); } });
+  row.append(heading, add); document.body.append(row);
+  const submit = document.createElement('div'); submit.setAttribute('role','button'); submit.textContent = 'Submit'; document.body.append(submit);
+}"""
+
 
 def main():
-    server = Server({})  # blank page; the fixture script builds the form
+    server = Server({"/picker": PICKER})  # the fixture script builds the form; /picker is a mock file picker
     with tempfile.TemporaryDirectory(prefix="applypilot-extension-") as profile, sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
             profile, headless=True, channel="chromium",
@@ -98,7 +112,18 @@ def main():
             command("fill", scan_token=branch_scan["scan_token"], answers=[{"id": "0:0", "value": "alternate path"}])
             branch = command("advance")
             assert branch["status"] == "advanced" and branch["section"]["questions"][0]["question"] == "Alternative declaration", branch
-            print(json.dumps({"sections": 2, "read_back": True, "approval": "single use", "submitted": submitted["status"]}))
+            # A required file-upload question: the agent attaches the résumé through the picker iframe.
+            assert command("open", url=FORM)["status"] == "opened"
+            upload_page = [p for p in context.pages if p.url.startswith(FORM)][-1]
+            upload_page.evaluate(FILE_FIXTURE)
+            upload_scan = command("scan")
+            assert upload_scan["questions"][0]["type"] == "file" and not upload_scan["questions"][0]["manual"], upload_scan
+            import base64
+            attachment = {"name": "Test Resume.pdf", "type": "application/pdf", "base64": base64.b64encode(b"%PDF-1.4 test").decode()}
+            filled = command("fill", scan_token=upload_scan["scan_token"], answers=[{"id": "0:0", "value": "__resume__"}], attachment=attachment)
+            assert filled["status"] == "filled" and not filled["problems"], filled
+            assert filled["read_back"][0]["value"] == "Test Resume.pdf", filled
+            print(json.dumps({"sections": 2, "read_back": True, "approval": "single use", "submitted": submitted["status"], "file_upload": "ok"}))
         finally:
             context.close()
             server.close()
