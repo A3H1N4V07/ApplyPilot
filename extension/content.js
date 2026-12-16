@@ -7,7 +7,8 @@ const LABELS = {
 };
 const visible = el => !!el && !!el.getClientRects().length;
 const norm = text => String(text || "").normalize("NFKC").trim().toLocaleLowerCase();
-const formPage = () => location.hostname === "docs.google.com" && PATH.test(location.pathname);
+const RESPONSE = /^\/forms\/(?:u\/\d+\/)?d\/(?:e\/)?[A-Za-z0-9_-]+\/formResponse\/?$/;
+const formPage = () => location.hostname === "docs.google.com" && (PATH.test(location.pathname) || RESPONSE.test(location.pathname));
 const rows = () => [...document.querySelectorAll('[role="listitem"]')].filter(visible);
 const heading = row => row.querySelector('[role="heading"], legend, label');
 const title = row => (heading(row)?.innerText || "").trim().replace(/\s*\*\s*$/, "");
@@ -263,6 +264,7 @@ function submit() {
 }
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
   (async () => {
+    if (message?.action === "state") return { questions: rows().length, next: nav("next").length, submit: nav("submit").length };
     if (message?.action === "scan") return scan(message.section_index || 0);
     if (message?.action === "fill") return fill(message.snapshot, message.answers, Boolean(message.confirm_declarations), message.attachment || null);
     if (message?.action === "read") return { read_back: readBack(message.snapshot) };

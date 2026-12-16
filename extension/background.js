@@ -12,8 +12,10 @@ function validInput(value) {
        (url.hostname === "forms.gle" && /^\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)));
   } catch { return false; }
 }
+/* Forms that need sign-in (file uploads, collected emails) move between sections through /formResponse. */
+const RESPONSE = /^\/forms\/(?:u\/\d+\/)?d\/(?:e\/)?[A-Za-z0-9_-]+\/formResponse\/?$/;
 function validForm(value) {
-  try { const url = new URL(value); return url.protocol === "https:" && url.hostname === "docs.google.com" && FORM.test(url.pathname); }
+  try { const url = new URL(value); return url.protocol === "https:" && url.hostname === "docs.google.com" && (FORM.test(url.pathname) || RESPONSE.test(url.pathname)); }
   catch { return false; }
 }
 async function tabReady(id) {
@@ -55,13 +57,17 @@ async function advanceOrFollow(tabId, current) {
   }
 }
 async function receipt(tabId) {
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 60; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 250));
     const tab = await chrome.tabs.get(tabId);
     try {
       const url = new URL(tab.url);
-      if (url.protocol === "https:" && url.hostname === "docs.google.com" && /\/formResponse\/?$/.test(url.pathname))
-        return { status: "submitted", message: "Google opened the response page. Check the tab for confirmation." };
+      if (url.protocol === "https:" && url.hostname === "docs.google.com" && RESPONSE.test(url.pathname)) {
+        // /formResponse is also used for ordinary sections of sign-in forms, so check the page has no questions left.
+        const page = await chrome.tabs.sendMessage(tabId, { action: "state" }).catch(() => null);
+        if (page && !page.questions && !page.next && !page.submit)
+          return { status: "submitted", message: "Google opened the response page. Check the tab for confirmation." };
+      }
     } catch { /* navigation in progress */ }
   }
   return { status: "uncertain", message: "Submission status is uncertain. Check the form tab before trying again." };

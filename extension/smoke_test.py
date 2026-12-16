@@ -43,7 +43,7 @@ FIXTURE = r"""() => {
       const back = document.createElement('div'); back.setAttribute('role','button'); back.textContent = 'Back';
       back.onclick = () => window.renderSection(1); body.append(back);
       const submit = document.createElement('div'); submit.setAttribute('role','button'); submit.textContent = 'Submit';
-      submit.onclick = () => { if (box.getAttribute('aria-checked') === 'true') history.pushState({},'',location.pathname.replace('viewform','formResponse')); };
+      submit.onclick = () => { if (box.getAttribute('aria-checked') === 'true') { history.pushState({},'',location.pathname.replace('viewform','formResponse')); document.body.replaceChildren(document.createTextNode('Your response has been recorded.')); } };
       body.append(submit);
     }
   };
@@ -65,18 +65,20 @@ FILE_FIXTURE = r"""() => {
 
 RELOAD_FORM = "https://docs.google.com/forms/d/e/applypilotreload/viewform"
 RELOAD_PAGE = """<html><body><script>
-const two = location.search.includes('page=2');
+const two = location.pathname.endsWith('/formResponse');
+const done = location.search.includes('done');
 const row = (title, field) => { const r = document.createElement('div'); r.setAttribute('role','listitem'); const h = document.createElement('div'); h.setAttribute('role','heading'); h.textContent = title; r.append(h, field); document.body.append(r); };
 const input = document.createElement('input'); input.type = 'text';
 const button = document.createElement('div'); button.setAttribute('role','button');
-if (two) { row('City', input); button.textContent = 'Submit'; }
-else { input.required = true; row('Name *', input); button.textContent = 'Next'; button.onclick = () => { if (input.value) location.href = location.pathname + '?page=2'; }; }
-document.body.append(button);
+if (done) { document.body.textContent = 'Your response has been recorded.'; }
+else if (two) { row('City', input); button.textContent = 'Submit'; button.onclick = () => { location.href = location.pathname + '?done=1'; }; }
+else { input.required = true; row('Name *', input); button.textContent = 'Next'; button.onclick = () => { if (input.value) location.href = location.pathname.replace('viewform', 'formResponse'); }; }
+if (!done) document.body.append(button);
 </script></body></html>"""
 
 
 def main():
-    server = Server({"/picker": PICKER, "/forms/d/e/applypilotreload/viewform": RELOAD_PAGE})  # the fixture script builds the form; /picker is a mock file picker
+    server = Server({"/picker": PICKER, "/forms/d/e/applypilotreload/viewform": RELOAD_PAGE, "/forms/d/e/applypilotreload/formResponse": RELOAD_PAGE})  # the fixture script builds the form; /picker is a mock file picker
     with tempfile.TemporaryDirectory(prefix="applypilot-extension-") as profile, sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
             profile, headless=True, channel="chromium",
@@ -140,6 +142,12 @@ def main():
             command("fill", scan_token=reload_scan["scan_token"], answers=[{"id": "0:0", "value": "Asha"}])
             moved = command("advance")
             assert moved["status"] == "advanced" and moved["section"]["questions"][0]["question"] == "City", moved
+            command("fill", scan_token=moved["section"]["scan_token"], answers=[{"id": "1:0", "value": "Pune"}])
+            last = command("advance")
+            assert last["status"] == "final", last
+            approval2 = command("prepare_submit")
+            done = command("submit", approval_hash=approval2["approval_hash"])
+            assert done["status"] == "submitted", done
             print(json.dumps({"sections": 2, "read_back": True, "approval": "single use", "submitted": submitted["status"], "file_upload": "ok", "page_reload": "ok"}))
         finally:
             context.close()
