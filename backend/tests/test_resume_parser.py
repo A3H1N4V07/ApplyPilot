@@ -1,9 +1,7 @@
 import io
 import unittest
 import zipfile
-from fastapi.testclient import TestClient
-from session_fixture import authorized_client
-from app.main import app
+from helpers import signed_in_client
 
 TYPES = b'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
 DOCUMENT = b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Built Python APIs</w:t></w:r></w:p><w:p><w:r><w:t>Used PostgreSQL</w:t></w:r></w:p></w:body></w:document>'
@@ -19,11 +17,11 @@ def docx(document=DOCUMENT, types=TYPES):
 
 class ResumeTests(unittest.TestCase):
     def setUp(self):
-        self.client = authorized_client(app)
+        self.client = signed_in_client()
 
     def upload(self, name, data):
         return self.client.post(
-            "/v1/resume/extract",
+            "/v1/resume",
             files={"file": (name, data, "application/octet-stream")},
         )
 
@@ -31,6 +29,7 @@ class ResumeTests(unittest.TestCase):
         r = self.upload("resume.docx", docx())
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["text"], "Built Python APIs\nUsed PostgreSQL")
+        self.assertEqual(self.client.get("/v1/resume/file").content, docx())
 
     def test_rejects_fake_docx_and_wrong_content_type(self):
         self.assertEqual(self.upload("resume.docx", b"not a document").status_code, 400)
