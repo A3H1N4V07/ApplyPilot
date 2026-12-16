@@ -92,7 +92,8 @@ function Setup() {
     <ul className="checklist">
       <li className={config.llm_configured ? "ok" : "todo"}>AI provider {config.llm_configured ? "configured" : "not configured: set LLM_API_KEY and LLM_MODEL on the backend"}</li>
       <li className={config.gmail_configured ? "ok" : "todo"}>Gmail {config.gmail_configured ? "available: connect it on the Email page" : "not configured: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the backend"}</li>
-      <li className={extensionFound ? "ok" : "todo"}>Browser extension {extensionFound === null ? "checking…" : extensionFound ? "installed" : "not found: open chrome://extensions, turn on Developer mode, Load unpacked → the extension folder, then reload this page"}</li>
+      <li className={extensionFound ? "ok" : "todo"}>Browser extension {extensionFound === null ? "checking…" : extensionFound ? "installed" : "not found: open chrome://extensions, turn on Developer mode, Load unpacked → the extension folder, then reload this page"}
+        {!extensionFound && config.mode === "google" && <> (<a href="/applypilot-extension.zip" download>download the extension</a>, unzip it, then Load unpacked)</>}</li>
     </ul>
   </section>;
 }

@@ -14,6 +14,7 @@ from app.routers.resume import router as resume_router
 from app.routers.templates import router as templates_router
 
 logging.basicConfig(level=logging.INFO)
+logging.getLogger("httpx").setLevel(logging.WARNING)  # never log request URLs with tokens
 config.auth_mode()  # fail fast on a bad AUTH_MODE
 
 app = FastAPI(title="ApplyPilot API", version="1.0.0")

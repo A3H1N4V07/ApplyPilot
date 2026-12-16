@@ -1,6 +1,7 @@
+# Render Blueprint for the ApplyPilot API (free plan). Fill the "sync: false" values in the Render dashboard.
 services:
   - type: web
-    name: applypilot-demo-api
+    name: applypilot-api
     runtime: python
     plan: free
     rootDir: backend
@@ -10,9 +11,27 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.11
-      - key: DEMO_MODE
-        value: "true"
-      - key: LLM_MODE
-        value: demo
+      - key: AUTH_MODE
+        value: google
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: FERNET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
       - key: ALLOWED_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
         sync: false

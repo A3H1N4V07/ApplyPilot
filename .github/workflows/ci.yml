@@ -1,4 +1,4 @@
-name: ApplyPilot CI
+name: CI
 
 on:
   push:
@@ -10,6 +10,15 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ap
+          POSTGRES_PASSWORD: ap
+          POSTGRES_DB: applypilot
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,14 +27,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r backend/requirements.txt ruff==0.11.13
-      # Existing modules still contain legacy one-line statements and unused test imports.
-      - run: ruff check backend/app backend/tests companion scripts evaluation --ignore E701,E702,F401
-      - run: ruff check backend/app/candidate.py backend/app/form_agent.py backend/app/hosted_auth.py backend/app/hosted_store.py backend/tests/test_candidate_forms.py backend/tests/test_hosted_auth.py
-      - run: python -m unittest discover -s tests -v
+      - run: ruff check backend scripts extension
+      - name: Tests (SQLite)
+        run: python -m unittest discover -s tests -v
         working-directory: backend
-      - run: python -m unittest discover -s evaluation -p 'test_*.py' -v
-      - run: python evaluation/run.py --mode demo
-  companion:
+      - name: Tests (PostgreSQL)
+        run: python -m unittest discover -s tests
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql://ap:ap@localhost:5432/applypilot
+
+  extension:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,11 +46,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -r companion/requirements.txt
+      - run: python -m pip install -r extension/requirements-test.txt
       - run: python -m playwright install --with-deps chromium
-      - run: python -m unittest discover -s tests -v
-        working-directory: companion
       - run: python extension/smoke_test.py
+      - run: python extension/test_jobs.py
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -55,4 +67,4 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
-      - run: node --check ../extension/background.js && node --check ../extension/content.js
+      - run: node --check ../extension/background.js && node --check ../extension/content.js && node --check ../extension/jobs.js

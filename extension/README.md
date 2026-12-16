@@ -1,34 +1,30 @@
-# ApplyPilot Google Forms extension
+# ApplyPilot browser extension
 
-The extension reads and fills a Google Form in the Chrome or Edge profile already signed in to Google. It only handles a form opened through ApplyPilot. It never reads Google cookies or passwords. ApplyPilot still needs the user's uploaded résumé and Gemini configuration to draft answers.
+Fills job applications and Google Forms in your own browser tab, using answers you reviewed in ApplyPilot.
 
-## Local setup
+- `jobs.js` scans and fills job application pages (text, dropdowns, radio buttons, checkboxes, résumé upload) and clicks submit after your approval. It is injected only into the tab ApplyPilot opened.
+- `content.js` walks Google Forms section by section in your signed-in Google session.
+- `bridge.js` runs only on the ApplyPilot website and tells it the extension's ID, so you never paste it.
+- `background.js` accepts messages only from the ApplyPilot origins listed in `manifest.json`.
 
-1. Open `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, and select **Load unpacked**.
-2. Select this `extension` directory. Copy the displayed extension ID.
-3. Open ApplyPilot at `http://localhost:5173` or `http://127.0.0.1:5173`. On Google Forms, paste the extension ID.
-4. Upload a PDF or DOCX on Profile & résumé, then paste a responder link and select **Start Agent**.
-5. The agent walks through sections and pauses for missing required or manual fields. Complete these, then select **Fill and continue**.
-6. Review the form-ordered read-back values, edit as needed, confirm declarations, and select **Submit reviewed form**. This writes edits back before the single-use submission attempt.
+It never reads cookies or passwords, and it stops for logins and CAPTCHAs.
 
-The extension permits scripts only on `docs.google.com/forms/*`, and accepts website messages only from the local ApplyPilot origins in `manifest.json`. The extension ID is stored in this browser's local storage; no Google session data is copied into ApplyPilot.
+## Install (local)
 
-## Hosted website
+`chrome://extensions` → Developer mode → **Load unpacked** → select this folder → reload ApplyPilot.
 
-After choosing an exact deployed HTTPS origin, package a build that allows that origin:
+## Package for a hosted site
 
-```powershell
-python extension\build.py --origin https://YOUR-EXACT-VERCEL-ORIGIN --output frontend\public\applypilot-extension.zip
+```bash
+python extension/build.py --origin https://YOUR-SITE.vercel.app --output frontend/public/applypilot-extension.zip
 ```
 
-Redeploy the frontend so users can download that ZIP, extract it, and load the extracted directory as an unpacked extension. They must install it on each browser where they use signed-in forms. Chrome Web Store distribution requires a separate publication process. The local companion is still required for job browser features; the extension path for Google Forms does not use Playwright.
+Users download the ZIP from the Profile page, unzip it and load the folder the same way.
 
-Install the companion dependencies and Chromium, then run the synthetic integration test:
+## Tests
 
-```powershell
-python -m pip install -r companion\requirements.txt
-python -m playwright install chromium
-python extension\smoke_test.py
+```bash
+pip install -r extension/requirements-test.txt && python -m playwright install chromium
+python extension/test_jobs.py     # synthetic job application: scan, fill, résumé upload, submit
+python extension/smoke_test.py    # synthetic two-section Google Form
 ```
-
-The test checks a two-section path, read-back values, a declaration, SHA-256 approval, rejected and reused approval tokens, and a synthetic response page. It does not submit a real Google Form. Google can change form markup. Grids, file uploads, CAPTCHA, OTP, and login remain manual.
