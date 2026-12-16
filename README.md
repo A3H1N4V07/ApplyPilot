@@ -35,13 +35,20 @@ python scripts/setup.py     # once: backend virtualenv + frontend packages
 python scripts/dev.py       # starts backend :8000 and frontend :5173
 ```
 
-Open http://localhost:5173. Locally there is no sign-in: you get a private workspace stored in `backend/.data/` (ignored by git).
+Open http://localhost:5173. You land on the home page; opening any feature sends you to the sign-in page.
+
+- **No Google client configured:** the sign-in page offers **Start local workspace**, a private workspace stored in `backend/.data/` (ignored by git).
+- **`GOOGLE_CLIENT_ID` set in `backend/.env`:** the page shows **Continue with Google** instead. Add `http://localhost:5173` as an authorized JavaScript origin on the OAuth client. A Google account has its own résumé and templates, separate from the local workspace.
+
+Pages: `/` home, `/login`, `/dashboard`, the four agents (`/jobs`, `/forms`, `/email`, `/answers`), and the profile menu in the top-right corner: **Profile**, **Résumé** and **Templates** (`/account/...`). Templates holds one email template per role (AI/ML, Backend, Frontend, Full Stack). The email agent uses the matching one and fills `{{company}}` and `{{role}}` from what you type when sending.
+
+When you are signed in with Google, the Google Forms agent opens `docs.google.com` form links as that account (`authuser`). It still relies on your browser being signed in to that account; `forms.gle` short links open in whichever account the browser picks.
 
 ### 1. Load the browser extension
 
 1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 2. Click **Load unpacked** and select the `extension` folder.
-3. Reload ApplyPilot. The Profile page checklist should show "Browser extension installed".
+3. Reload ApplyPilot. The Profile page readiness list should show "Browser extension installed".
 
 ### 2. Add an AI key (Gemini, free tier)
 
