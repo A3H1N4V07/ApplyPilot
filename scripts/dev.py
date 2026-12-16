@@ -1,5 +1,9 @@
 """Run the backend (port 8000) and frontend (port 5173) together. Ctrl+C stops both.
 
+Backend port: 8000 by default. If Windows reports "WinError 10013" (port reserved or in use), set
+BACKEND_PORT=8100 in backend/.env; the frontend and Gmail redirect follow it automatically.
+Add http://localhost:<port>/v1/email/gmail/callback to your Google OAuth client if you change it.
+
 Settings come from backend/.env if it exists (KEY=value per line), for example:
     LLM_API_KEY=...
     LLM_MODEL=...
@@ -40,17 +44,21 @@ def main():
     if not PYTHON.exists():
         sys.exit("Run  python scripts/setup.py  first.")
     env = {**os.environ, **read_env_file(BACKEND / ".env")}
+    port = env.get("BACKEND_PORT", "8000")
+    if not port.isdigit() or not 1024 <= int(port) <= 65535:
+        sys.exit("BACKEND_PORT must be a number between 1024 and 65535.")
     env.setdefault("AUTH_MODE", "local")
+    env.setdefault("GOOGLE_REDIRECT_URI", f"http://localhost:{port}/v1/email/gmail/callback")
     env.setdefault("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
     processes = [
-        ("backend", subprocess.Popen([str(PYTHON), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--reload"],
+        ("backend", subprocess.Popen([str(PYTHON), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", port, "--reload"],
                                      cwd=BACKEND, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")),
         ("frontend", subprocess.Popen([NPM, "run", "dev", "--", "--port", "5173", "--strictPort"],
-                                      cwd=ROOT / "frontend", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")),
+                                      cwd=ROOT / "frontend", env={**env, "VITE_API_URL": f"http://localhost:{port}"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")),
     ]
     for label, process in processes:
         threading.Thread(target=stream, args=(label, process), daemon=True).start()
-    print("ApplyPilot is starting. Open http://localhost:5173  (Ctrl+C to stop)", flush=True)
+    print(f"ApplyPilot is starting (backend port {port}). Open http://localhost:5173  (Ctrl+C to stop)", flush=True)
     try:
         while all(process.poll() is None for _, process in processes):
             time.sleep(0.5)
