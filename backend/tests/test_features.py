@@ -9,7 +9,7 @@ from unittest import mock
 import httpx
 from fastapi.testclient import TestClient
 
-from helpers import ORIGIN, app, fresh_workspace, signed_in_client
+from helpers import ORIGIN, app, client_for_new_user, fresh_workspace, signed_in_client
 from test_resume_parser import docx
 
 RESUME_XML = (
@@ -84,8 +84,11 @@ class TemplateTests(unittest.TestCase):
     def test_templates_are_private_per_user(self):
         first = signed_in_client()
         template_id = first.get("/v1/templates").json()["templates"][0]["id"]
-        second = signed_in_client()  # a different workspace database
+        second = client_for_new_user("google:someone-else")
         self.assertEqual(second.delete(f"/v1/templates/{template_id}").status_code, 404)
+        self.assertEqual(second.get("/v1/resume").json(), {"has_resume": False})
+        self.assertEqual(len(second.get("/v1/templates").json()["templates"]), 4)  # their own starters
+        self.assertEqual(len(first.get("/v1/templates").json()["templates"]), 4)
 
 
 class FakeGoogle:
