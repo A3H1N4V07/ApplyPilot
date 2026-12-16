@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { usePersisted } from "../persist";
 import { api, Field, message, Planned } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
@@ -11,16 +12,17 @@ type Result = { status: string; message?: string; missing?: string[] };
 
 export default function JobApply() {
   const { resume } = useApp();
-  const [url, setUrl] = useState("");
-  const [scan, setScan] = useState<Scan | null>(null);
-  const [values, setValues] = useState<Record<string, Value>>({});
-  const [statuses, setStatuses] = useState<Record<string, string>>({});
-  const [stopBeforeSubmit, setStopBeforeSubmit] = useState(false);
-  const [activity, setActivity] = useState<string[]>([]);
+  const [url, setUrl] = usePersisted("jobs:url", "");
+  const [scan, setScan] = usePersisted<Scan | null>("jobs:scan", null);
+  const [values, setValues] = usePersisted<Record<string, Value>>("jobs:values", {});
+  const [statuses, setStatuses] = usePersisted<Record<string, string>>("jobs:statuses", {});
+  const [stopBeforeSubmit, setStopBeforeSubmit] = usePersisted("jobs:stop", false);
+  const [activity, setActivity] = usePersisted<string[]>("jobs:activity", []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
-  const log = (step: string) => setActivity(old => [...old, step]);
+  const [result, setResult] = usePersisted<Result | null>("jobs:result", null);
+  const started = useRef(Date.now());
+  const log = (step: string) => setActivity(old => [...old, `${step} · ${Math.round((Date.now() - started.current) / 1000)}s`]);
 
   async function readPage() {
     const scanned = await extension<Scan>("job_scan");
@@ -39,7 +41,7 @@ export default function JobApply() {
     try { await task(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
   const start = () => run(async () => {
-    setActivity([]); setScan(null); setResult(null);
+    started.current = Date.now(); setActivity([]); setScan(null); setResult(null);
     if (!resume?.has_resume) throw Error("Upload your résumé first.");
     await extension("job_open", { url: url.trim() });
     log("Opened the application in a new tab");

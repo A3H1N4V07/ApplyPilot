@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api, AuthConfig, message, ResumeInfo, session, User } from "./api";
+import { clearPersisted } from "./persist";
 
 type AppState = {
   loading: boolean;
@@ -50,6 +51,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(() => {
     session.clear();
+    clearPersisted();
     setUser(null);
     setResume(null);
   }, []);
@@ -67,7 +69,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (e) { setError(message(e)); }
       finally { setLoading(false); }
     })();
-    const signedOut = () => { session.clear(); setUser(null); };
+    const signedOut = () => { session.clear(); clearPersisted(); setUser(null); };
     window.addEventListener("applypilot-signed-out", signedOut);
     return () => window.removeEventListener("applypilot-signed-out", signedOut);
   }, [refreshResume]);

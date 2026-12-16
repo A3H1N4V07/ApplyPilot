@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { usePersisted } from "../persist";
 import { api, Field, message, Planned } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
@@ -31,17 +32,18 @@ function accountUrl(value: string, email: string) {
 
 export default function GoogleForms() {
   const { resume, config, user } = useApp();
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = usePersisted("forms:url", "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [note, setNote] = useState("");
-  const [activity, setActivity] = useState<string[]>([]);
-  const [stuck, setStuck] = useState<{ section: Scanned; missing: string[] } | null>(null);
-  const [sections, setSections] = useState<Section[]>([]);
-  const [values, setValues] = useState<Record<string, Value>>({});
-  const [statuses, setStatuses] = useState<Record<string, string>>({});
-  const [manualDone, setManualDone] = useState(false);
-  const log = (step: string) => setActivity(old => [...old, step]);
+  const [note, setNote] = usePersisted("forms:note", "");
+  const [activity, setActivity] = usePersisted<string[]>("forms:activity", []);
+  const [stuck, setStuck] = usePersisted<{ section: Scanned; missing: string[] } | null>("forms:stuck", null);
+  const [sections, setSections] = usePersisted<Section[]>("forms:sections", []);
+  const [values, setValues] = usePersisted<Record<string, Value>>("forms:values", {});
+  const [statuses, setStatuses] = usePersisted<Record<string, string>>("forms:statuses", {});
+  const [manualDone, setManualDone] = usePersisted("forms:manual", false);
+  const started = useRef(Date.now());
+  const log = (step: string) => setActivity(old => [...old, `${step} · ${Math.round((Date.now() - started.current) / 1000)}s`]);
   const attachment = useRef<unknown>(null);
   /* The résumé file is only fetched when a section has a file-upload question. */
   const attachmentFor = async (questions: Question[]) => {
@@ -84,7 +86,7 @@ export default function GoogleForms() {
     try { await task(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
   const start = () => run(async () => {
-    setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({});
+    started.current = Date.now(); setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({});
     const ping = await extension("ping");
     if ((ping.protocol || 0) < 5) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.1.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     const opened = await extension("open", { url: withAccount(url.trim()) });
