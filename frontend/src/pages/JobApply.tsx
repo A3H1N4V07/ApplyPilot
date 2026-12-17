@@ -6,6 +6,7 @@ import { AgentPage } from "../components/PageHeader";
 import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
+import { LOOP_FIELDS, runPageLoop } from "../pageLoop";
 
 type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean; unopened?: string[] };
 type Result = { status: string; message?: string; missing?: string[] };
@@ -46,7 +47,7 @@ export default function JobApply() {
     started.current = Date.now(); setActivity([]); setScan(null); setResult(null);
     if (!resume?.has_resume) throw Error("Upload your résumé first.");
     const ping = await extension("ping");
-    if ((ping.protocol || 0) < 6) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.2.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
+    if ((ping.protocol || 0) < 7) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.3.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     await extension("job_open", { url: url.trim() });
     log("Opened the application in a new tab");
     await readPage();
@@ -67,8 +68,17 @@ export default function JobApply() {
     if (!scan) return;
     const answers = scan.fields.filter(f => !isEmpty(values[f.id])).map(f => ({ id: f.id, value: values[f.id] }));
     const attachment = answers.some(a => a.value === "__resume__") ? await api("/v1/resume/file-base64") : null;
-    const filled = await extension<{ problems: string[] }>("job_fill", { scan_id: scan.scan_id, answers, attachment });
+    const filled = await extension<{ problems: string[]; failed: string[] }>("job_fill", { scan_id: scan.scan_id, answers, attachment });
     log(`Filled ${answers.length} fields` + (filled.problems.length ? `; could not fill: ${filled.problems.join(", ")}` : ""));
+    /* Fields the quick fill could not confirm go to the page loop, which looks at the page and works the control step by step. */
+    const stubborn = (filled.failed || []).filter(id => !isEmpty(values[id]));
+    for (const id of stubborn.slice(0, LOOP_FIELDS)) {
+      const field = scan.fields.find(f => f.id === id);
+      if (!field) continue;
+      const outcome = await runPageLoop(id, field.question, String(values[id]));
+      log(outcome.fixed ? `Set “${field.question}” in ${outcome.moves} step(s)` : `Could not set “${field.question}” (${outcome.note}). Please choose it in the tab.`);
+    }
+    if (stubborn.length > LOOP_FIELDS) log(`${stubborn.length - LOOP_FIELDS} more field(s) need a manual check in the tab.`);
     if (scan.has_submit && !stopBeforeSubmit) {
       const submitted = await extension<Result>("job_submit");
       log(submitted.message || submitted.status);
