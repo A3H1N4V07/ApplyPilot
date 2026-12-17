@@ -129,6 +129,15 @@
         const text = textOf(candidate);
         if (text && text.length <= 80 && !GENERIC_BUTTON.test(text) && !candidate.contains(el)) return text;
       }
+      /* No helpful markup or class names: use the closest visible text that comes right before the control. */
+      let nearest = "";
+      for (const candidate of node.querySelectorAll("*")) {
+        if (candidate === el || candidate.contains(el) || !(candidate.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        if (/^(script|style|button|input|select|textarea|svg|option)$/i.test(candidate.tagName)) continue;
+        const own = clean([...candidate.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(" "));
+        if (own && own.length <= 80 && !GENERIC_BUTTON.test(own)) nearest = own;
+      }
+      if (nearest) return nearest;
     }
     return "";
   }
