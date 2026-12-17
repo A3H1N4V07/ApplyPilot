@@ -13,6 +13,52 @@
   const stripMark = text => clean(text).replace(/\s*\*+\s*$/, "").replace(/\s*\(required\)\s*$/i, "");
   let current = { scanId: "", fields: new Map() };
 
+  const norm = text => clean(text).toLowerCase();
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const optionNodes = () => [...document.querySelectorAll('[role="option"]')].filter(visible);
+  const optionText = node => clean(node.innerText || node.textContent);
+  /* Exact match first, then "starts with", then "contains". */
+  function bestMatch(items, wanted, text = x => x) {
+    const target = norm(wanted);
+    if (!target) return null;
+    return items.find(item => norm(text(item)) === target)
+      || items.find(item => norm(text(item)).startsWith(target) || target.startsWith(norm(text(item))) && norm(text(item)))
+      || items.find(item => norm(text(item)).includes(target)) || null;
+  }
+  const mouse = (el, types) => { for (const type of types) el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window })); };
+  /* Opens a custom dropdown (react-select, headless/ARIA listboxes, MUI) and returns its option elements. */
+  async function openMenu(el) {
+    const before = new Set(optionNodes());
+    el.scrollIntoView?.({ block: "center" });
+    el.focus?.();
+    mouse(el, ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]);
+    let found = [];
+    for (let attempt = 0; attempt < 10 && !found.length; attempt++) {
+      await pause(120);
+      found = optionNodes().filter(node => !before.has(node));
+      if (attempt === 3 && !found.length) el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    }
+    return found;
+  }
+  async function closeMenu(el, nodes = []) {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    el.blur?.();
+    await pause(100);
+    if (nodes.some(visible)) { mouse(el, ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]); await pause(100); }   // toggles that ignore Escape
+  }
+  async function readOptions(el) {
+    try {
+      const nodes = await openMenu(el);
+      const texts = [...new Set(nodes.map(optionText).filter(text => text && !/^(no options?|no results?|loading|type to search)/i.test(text)))];
+      await closeMenu(el, nodes);
+      return texts;
+    } catch { return []; }
+  }
+  function shownText(el) {
+    const box = el.closest('[class*="select"],[class*="Select"],[class*="combobox"],[class*="dropdown"],[class*="field"],[class*="question"]') || el.parentElement?.parentElement || el.parentElement;
+    return norm((box?.innerText || "") + " " + (el.value || ""));
+  }
+
   function textOf(el) {
     if (!el) return "";
     const copy = el.cloneNode(true);
@@ -69,7 +115,7 @@
     return [...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="turnstile"],.g-recaptcha,.h-captcha,.cf-turnstile')].some(visible);
   }
 
-  function scan() {
+  async function scan() {
     const root = formRoot();
     const fields = new Map();
     const questions = [];
@@ -80,7 +126,16 @@
       questions.push({ id, question: entry.question.slice(0, 1000), type: entry.type, options: entry.options, required: entry.required });
     };
     const seenGroups = new Set();
-    for (const el of root.querySelectorAll("input, select, textarea")) {
+    for (const el of root.querySelectorAll('input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]')) {
+      if (!el.matches("input, select, textarea")) {   // a div or button that opens a custom dropdown
+        const done = [...fields.values()].some(f => f.elements[0] === el || f.elements[0].contains?.(el) || el.contains(f.elements[0]));
+        if (done || el.disabled || el.getAttribute("aria-disabled") === "true" || !visible(el) || el.querySelector('input[role="combobox"]')) continue;
+        const question = stripMark(labelFor(el));
+        if (!question || question.length > 300) continue;
+        const options = await readOptions(el);
+        if (options.length >= 2) add({ question, type: "dropdown", options, required: el.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelFor(el)), custom: true }, [el]);
+        continue;
+      }
       if (el.disabled || el.readOnly || !["file"].includes(el.type) && !visible(el) && !(el.type === "radio" || el.type === "checkbox")) continue;
       const type = (el.getAttribute("type") || el.tagName).toLowerCase();
       if (["hidden", "submit", "button", "reset", "image", "password", "search"].includes(type)) continue;
@@ -113,7 +168,9 @@
       } else if (type === "file") {
         add({ question, type: "file", options: [], required }, [el]);
       } else if (el.getAttribute("role") === "combobox") {
-        add({ question, type: "text", options: [], required, combobox: true }, [el]);
+        const options = await readOptions(el);   // a short list becomes a real dropdown; long or search-as-you-type lists stay text
+        if (options.length >= 2 && options.length <= 80) add({ question, type: "dropdown", options, required, custom: true }, [el]);
+        else add({ question, type: "text", options: [], required, combobox: true }, [el]);
       } else {
         const kind = { email: "email", tel: "tel", url: "url", number: "number", date: "date", time: "time" }[type] || "text";
         add({ question, type: kind, options: [], required }, [el]);
@@ -134,7 +191,6 @@
     for (const name of ["input", "change"]) el.dispatchEvent(new Event(name, { bubbles: true }));
     el.dispatchEvent(new Event("blur", { bubbles: true }));
   }
-  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   function fileFrom(attachment) {
     const bytes = Uint8Array.from(atob(attachment.base64), char => char.charCodeAt(0));
     return new File([bytes], attachment.name, { type: attachment.type });
@@ -155,8 +211,15 @@
           el.files = transfer.files;
           el.dispatchEvent(new Event("input", { bubbles: true }));
           el.dispatchEvent(new Event("change", { bubbles: true }));
+        } else if (field.type === "dropdown" && field.custom) {
+          const nodes = await openMenu(el);
+          const match = bestMatch(nodes, value, optionText);
+          if (!match) { await closeMenu(el, nodes); throw Error("option not found"); }
+          mouse(match, ["mousedown", "mouseup", "click"]);
+          await pause(250);
+          field.chosen = optionText(match);
         } else if (field.type === "dropdown") {
-          const option = [...el.options].find(o => clean(o.text).toLowerCase() === String(value).toLowerCase());
+          const option = bestMatch([...el.options].filter(o => o.value !== ""), value, o => o.text);
           if (!option) throw Error("option not found");
           setNative(el, option.value);
         } else if (field.type === "radio") {
@@ -169,11 +232,11 @@
         } else if (field.combobox) {
           el.focus();
           setNative(el, String(value));
-          await pause(500);
-          const option = [...document.querySelectorAll('[role="option"]')].filter(visible)
-            .find(o => clean(o.innerText).toLowerCase().includes(String(value).toLowerCase()));
-          if (option) option.click();
+          await pause(700);
+          const option = bestMatch(optionNodes(), value, optionText);
+          if (option) { mouse(option, ["mousedown", "mouseup", "click"]); field.chosen = optionText(option); }
           else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          await pause(200);
         } else {
           setNative(el, String(value));
         }
@@ -187,6 +250,10 @@
   function valueOf(field) {
     const [el] = field.elements;
     if (field.type === "file") return el.files?.length ? [...el.files].map(f => f.name).join(", ") : "";
+    if (field.custom || field.combobox) {
+      if (field.chosen && shownText(el).includes(norm(field.chosen))) return field.chosen;
+      return field.combobox ? el.value || "" : "";
+    }
     if (field.type === "dropdown") return el.selectedIndex >= 0 && el.value !== "" ? clean(el.options[el.selectedIndex].text) : "";
     if (field.type === "radio") return field.options[field.elements.findIndex(input => input.checked)] || "";
     if (field.type === "checkbox" || field.type === "declaration") return field.options.filter((_, i) => field.elements[i].checked);
