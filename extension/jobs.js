@@ -252,6 +252,7 @@
   async function fill(scanId, answers, attachment) {
     if (scanId !== current.scanId) throw Error("The page changed since it was scanned. Scan again.");
     const problems = [];
+    const failed = [];   // ids the fast path could not fill or confirm: candidates for the page loop
     for (const { id, value } of answers) {
       const field = current.fields.get(id);
       if (!field) continue;
@@ -293,11 +294,13 @@
         } else {
           setNative(el, String(value));
         }
+        if ((field.custom || field.combobox) && value !== "__resume__" && !boxText(el).includes(norm(value))) failed.push(id);
       } catch {
         problems.push(field.question);
+        failed.push(id);
       }
     }
-    return { read_back: readBack(), problems };
+    return { read_back: readBack(), problems, failed };
   }
 
   function valueOf(field) {
@@ -325,10 +328,89 @@
     button.click();
   }
 
+  /* ---- Generic page loop -------------------------------------------------------------------
+     The fast path above handles fields it understands. For the rest, the app asks an AI what to do next
+     and uses only these primitives: a compact view of the page, three safe actions, and a real check. */
+  const SNAP_SELECTOR = 'input, select, textarea, button, [role="combobox"], [role="listbox"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="radio"], [role="checkbox"], [role="switch"], [role="button"], [aria-haspopup]';
+  const POPUP = /^(option|menuitem|menuitemradio|menuitemcheckbox)$/;
+  const KEYS = { Enter: "Enter", ArrowDown: "ArrowDown", ArrowUp: "ArrowUp", Escape: "Escape", Tab: "Tab", Space: " " };
+  let refs = new Map();
+  const short = (text, n = 80) => clean(text).slice(0, n);
+  function roleOf(el) {
+    const role = el.getAttribute("role");
+    if (role) return role;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "button") return "button";
+    if (tag === "select") return "select";
+    if (tag === "textarea") return "textbox";
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    return ["file", "checkbox", "radio"].includes(type) ? type : "textbox";
+  }
+  function snapshot(targetId) {
+    const fieldOf = new Map();
+    for (const [id, field] of current.fields) for (const el of field.elements) fieldOf.set(el, id);
+    refs = new Map();
+    const elements = [];
+    for (const el of document.querySelectorAll(SNAP_SELECTOR)) {
+      if (elements.length >= 120) break;
+      if (!visible(el) || el.type === "hidden" || el.type === "password") continue;
+      const role = roleOf(el);
+      const ref = "e" + elements.length;
+      const popup = POPUP.test(role);
+      const isInput = el.matches("input, textarea, select");
+      const entry = { ref, role, name: short(popup || role === "button" ? el.innerText || el.getAttribute("aria-label") : labelFor(el)) };
+      if (isInput && el.type !== "file" && el.type !== "checkbox" && el.type !== "radio") entry.value = short(el.tagName === "SELECT" ? el.options[el.selectedIndex]?.text || "" : el.value);
+      if (el.getAttribute("aria-expanded")) entry.expanded = el.getAttribute("aria-expanded") === "true";
+      if (el.checked !== undefined && (el.type === "checkbox" || el.type === "radio")) entry.checked = el.checked;
+      if (el.disabled || el.getAttribute("aria-disabled") === "true") entry.disabled = true;
+      if (popup) entry.popup = true;
+      if (fieldOf.get(el) === targetId) entry.target = true;
+      refs.set(ref, el);
+      elements.push(entry);
+    }
+    return { elements };
+  }
+  function boxText(el) {
+    const box = el.closest('[class*="select"],[class*="Select"],[class*="combobox"],[class*="dropdown"],[class*="field"],[class*="question"]') || el.parentElement?.parentElement || el.parentElement;
+    return norm(box?.innerText || "");   // what the page shows, not what was typed into the box
+  }
+  async function act(kind, ref, text, targetId) {
+    const el = refs.get(ref);
+    if (!el || !el.isConnected) throw Error("That element is gone. Read the page again.");
+    const label = clean(el.innerText || el.value || el.getAttribute("aria-label"));
+    if (el.type === "submit" || el.closest("a[href]") || SUBMIT.test(label) || NEXT.test(label)) throw Error("The page loop never submits, moves on or follows links.");
+    el.scrollIntoView?.({ block: "center" });
+    if (kind === "click") { el.focus?.(); mouse(el, CLICK); }
+    else if (kind === "type") {
+      if (!el.matches('input:not([type="file"]):not([type="password"]):not([type="checkbox"]):not([type="radio"]), textarea')) throw Error("Text can only be typed into a text box.");
+      el.focus(); setNative(el, String(text ?? "").slice(0, 200));
+    } else if (kind === "press") {
+      const key = KEYS[text];
+      if (!key) throw Error("That key is not allowed.");
+      el.focus?.();
+      for (const type of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(type, { key, code: key === " " ? "Space" : key, bubbles: true }));
+    } else throw Error("Unknown action.");
+    await pause(450);
+    return snapshot(targetId);
+  }
+  /* The only judge of success: does the page now show the wanted value for this field? */
+  function check(id, expected) {
+    const field = current.fields.get(id);
+    if (!field) throw Error("Scan the page again.");
+    const [el] = field.elements;
+    const wanted = norm(expected);
+    const ok = field.custom || field.combobox ? boxText(el).includes(wanted) : norm(String(valueOf(field))).includes(wanted);
+    if (ok && (field.custom || field.combobox)) field.chosen = clean(expected);
+    return { ok, shown: short(field.custom || field.combobox ? boxText(el) : String(valueOf(field)), 120) };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     (async () => {
       if (message.jobs === "scan") return scan();
       if (message.jobs === "fill") return fill(message.scan_id, message.answers || [], message.attachment || null);
+      if (message.jobs === "snapshot") return snapshot(message.target);
+      if (message.jobs === "act") return act(message.kind, message.ref, message.text, message.target);
+      if (message.jobs === "check") return check(message.id, message.expected);
       if (message.jobs === "read") return { read_back: readBack(), missing: missing(), captcha: captcha() };
       if (message.jobs === "next") { click(NEXT); return { status: "clicked" }; }
       if (message.jobs === "submit") {

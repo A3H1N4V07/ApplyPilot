@@ -108,7 +108,7 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 6, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 7, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
   if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");
@@ -282,6 +282,15 @@ async function handleJob(action, message) {
     const attachment = message.attachment;
     if (attachment && (typeof attachment.base64 !== "string" || attachment.base64.length > 2_800_000 || typeof attachment.name !== "string")) throw Error("Invalid résumé attachment.");
     return jobMessage(tab.id, { jobs: "fill", scan_id: message.scan_id, answers: message.answers, attachment });
+  }
+  if (action === "job_snapshot") return jobMessage(tab.id, { jobs: "snapshot", target: typeof message.target === "string" ? message.target.slice(0, 20) : "" });
+  if (action === "job_act") {
+    if (!["click", "type", "press"].includes(message.kind) || typeof message.ref !== "string" || !/^e\d{1,3}$/.test(message.ref)) throw Error("Invalid page action.");
+    return jobMessage(tab.id, { jobs: "act", kind: message.kind, ref: message.ref, text: typeof message.text === "string" ? message.text.slice(0, 200) : "", target: typeof message.target === "string" ? message.target.slice(0, 20) : "" });
+  }
+  if (action === "job_check") {
+    if (typeof message.id !== "string" || typeof message.expected !== "string") throw Error("Invalid check.");
+    return jobMessage(tab.id, { jobs: "check", id: message.id.slice(0, 20), expected: message.expected.slice(0, 500) });
   }
   if (action === "job_next") {
     await jobMessage(tab.id, { jobs: "next" });

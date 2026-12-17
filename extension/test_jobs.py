@@ -69,7 +69,7 @@ def main():
             def command(action, **data):
                 return page.evaluate("""([id, payload]) => new Promise(resolve => chrome.runtime.sendMessage(id, payload, response => resolve(response || {error: chrome.runtime.lastError?.message})))""", [extension_id, {"action": action, **data}])
 
-            assert command("ping")["protocol"] == 6
+            assert command("ping")["protocol"] == 7
             assert "error" in command("job_open", url="http://insecure.example.test/apply")
             assert command("job_open", url=JOB)["status"] == "opened"
             scanned = command("job_scan")
@@ -88,6 +88,20 @@ def main():
             assert fields["Preferred office"]["type"] == "dropdown" and fields["Preferred office"]["options"] == ["Pune", "Bengaluru", "Remote"], fields
             assert fields["I agree to the privacy policy"]["type"] == "declaration"
             assert scanned["has_submit"] and not scanned["captcha"] and "Python and PostgreSQL" in scanned["page_text"]
+
+            snap = command("job_snapshot", target=fields["Years of experience"]["id"])
+            names = {e["name"]: e for e in snap["elements"]}
+            assert names["Years of experience"].get("target") and names["Years of experience"]["role"] == "select", snap
+            assert not any(e["role"] == "textbox" and e["name"] == "token" for e in snap["elements"]), "hidden fields must not appear"
+            submit_ref = names["Submit Application"]["ref"]
+            assert "error" in command("job_act", kind="click", ref=submit_ref, target=""), "the page loop must never click submit"
+            assert "error" in command("job_act", kind="navigate", ref=submit_ref, target="")
+            assert "error" in command("job_act", kind="click", ref="e999", target="")
+            assert "error" in command("job_act", kind="press", ref=names["Years of experience"]["ref"], text="F12", target="")
+            typed = command("job_act", kind="type", ref=names["Why Acme?"]["ref"], text="x" * 300, target="")
+            assert "error" not in typed, typed
+            assert command("job_check", id=fields["Why Acme?"]["id"], expected="x" * 200)["ok"] and not command("job_check", id=fields["Why Acme?"]["id"], expected="y")["ok"]
+            command("job_act", kind="type", ref=[e for e in typed["elements"] if e["name"] == "Why Acme?"][0]["ref"], text="", target="")
 
             blocked = command("job_submit")
             assert blocked["status"] == "needs_input" and "First Name" in blocked["missing"], blocked
