@@ -43,6 +43,8 @@ export default function JobApply() {
   const start = () => run(async () => {
     started.current = Date.now(); setActivity([]); setScan(null); setResult(null);
     if (!resume?.has_resume) throw Error("Upload your résumé first.");
+    const ping = await extension("ping");
+    if ((ping.protocol || 0) < 6) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.2.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     await extension("job_open", { url: url.trim() });
     log("Opened the application in a new tab");
     await readPage();
