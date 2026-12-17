@@ -13,7 +13,7 @@ from app import config
 log = logging.getLogger("applypilot.llm")
 
 RETRIES = 1                    # one extra try when the provider is busy or slow
-RETRY_STATUS = {500, 502, 503, 504}
+RETRY_STATUS = {429, 500, 502, 503, 504}
 RETRY_WAIT = [2.0]
 
 
@@ -56,9 +56,14 @@ async def chat_json(system: str, user: str, timeout: float = 60.0) -> dict:
             if response.status_code not in RETRY_STATUS or last:
                 break
             log.warning("AI provider busy (HTTP %s), retrying", response.status_code)
+            if response.status_code == 429:   # per-minute free quota: wait as long as the provider asks, up to 20 s
+                try: wait = min(float(response.headers.get("retry-after", "")), 20.0)
+                except ValueError: wait = 10.0
+                await asyncio.sleep(wait)
+                continue
         await asyncio.sleep(RETRY_WAIT[attempt])
     if response.status_code == 429:
-        raise HTTPException(429, "AI rate limit or free quota reached. Wait a minute and try again.")
+        raise HTTPException(429, "AI rate limit or free quota reached. Wait a minute and try again, or switch LLM_MODEL to a model with more free quota (for example a Flash-Lite model).")
     if response.status_code in {401, 403}:
         raise HTTPException(502, "The AI provider rejected the API key. Check LLM_API_KEY.")
     if response.status_code >= 400:
