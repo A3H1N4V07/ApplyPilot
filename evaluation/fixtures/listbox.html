@@ -1,0 +1,19 @@
+<!doctype html><html><head><title>Platform Engineer - Fabrikam</title></head><body>
+<h1>Platform Engineer</h1><p>Button-opened listboxes and a menu that only opens from the keyboard.</p>
+<form onsubmit="event.preventDefault(); document.body.innerHTML='<h1>Thank you</h1>'">
+  <label for="fn">Full name *</label><input id="fn" required>
+  <label for="em">Email *</label><input id="em" type="email" required>
+  <label for="cv">Upload your CV *</label><input id="cv" type="file" required>
+  <div><span id="o-l">Preferred office *</span><button type="button" id="o" aria-haspopup="listbox" aria-labelledby="o-l">Select...</button>
+    <ul role="listbox" id="o-m" hidden><li role="option">Pune</li><li role="option">Bengaluru</li><li role="option">Hyderabad</li><li role="option">Remote</li></ul></div>
+  <div><span id="t-l">Employment type *</span><button type="button" id="t" aria-haspopup="listbox" aria-labelledby="t-l">Select...</button>
+    <ul role="listbox" id="t-m" hidden><li role="option">Full-time</li><li role="option">Contract</li></ul></div>
+  <label for="sz">Largest team you have led *</label><div><input id="sz" role="combobox" aria-expanded="false" autocomplete="off"><div id="sz-v"></div><div id="sz-m" hidden><div role="option">1-5 people</div><div role="option">6-15 people</div><div role="option">16+ people</div></div></div>
+  <label for="exp">Years of experience</label><input id="exp" type="number">
+  <button type="submit">Submit application</button>
+</form><script>
+for(const id of ['o','t']){const b=document.getElementById(id),m=document.getElementById(id+'-m');b.onclick=()=>{m.hidden=!m.hidden};for(const o of m.children)o.onclick=()=>{b.textContent=o.textContent;m.hidden=true}}
+const sz=document.getElementById('sz'),szm=document.getElementById('sz-m');
+sz.addEventListener('keydown',e=>{if(e.key==='ArrowDown')szm.hidden=false;if(e.key==='Escape')szm.hidden=true});
+for(const o of szm.children)o.onclick=()=>{document.getElementById('sz-v').textContent=o.textContent;szm.hidden=true};
+</script></body></html>

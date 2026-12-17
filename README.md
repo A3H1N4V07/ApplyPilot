@@ -66,6 +66,18 @@ LLM_MODEL=your-chosen-model
 
 Restart `scripts/dev.py`. `LLM_BASE_URL` defaults to Gemini's OpenAI-compatible endpoint; any OpenAI-compatible provider works if you set it.
 
+Every AI call goes through one provider layer (`backend/app/llm.py`) that keeps you inside a free tier's limits. All of these settings are optional:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `LLM_RPM` | `10` | Calls per minute your key allows. Extra calls wait for a free slot instead of failing. `0` turns spacing off. |
+| `LLM_MAX_WAIT` | `30` | Longest a call may queue (seconds) before it fails with a clear message. |
+| `LLM_CACHE_SECONDS` | `1800` | Identical prompts are answered from memory, so re-scans and "Ask the AI again" cost nothing. `0` turns it off. |
+| `LLM_FAST_MODEL` | same as `LLM_MODEL` | A cheaper model used for simple steps such as reading your résumé. |
+| `LLM_REASONING_EFFORT` | unset | `low` makes "thinking" models much faster. |
+
+The Profile page shows calls, tokens, cache hits and rate-limit hits since the backend started.
+
 ### 3. Connect Gmail (for the email agent)
 
 In [Google Cloud Console](https://console.cloud.google.com/):
@@ -123,6 +135,18 @@ Users sign in with Google on the hosted site; each account's résumé, templates
 
 Free-tier notes: Render's free service sleeps after 15 minutes idle, so the first request takes about a minute. Gemini's free tier has rate limits. Vercel Hobby is for personal, non-commercial use.
 
+## Evaluation
+
+`evaluation/` holds saved application pages written in different styles (plain HTML, react-select-style comboboxes, button listboxes, a two-step form) with gold answers. The script loads the real extension in Chromium and scores how well it finds questions, reads dropdown choices and fills the right values. It needs no AI key.
+
+```
+python evaluation/run.py                  # all cases, prints a table, writes evaluation/results.json
+python evaluation/run.py native listbox   # some cases
+python evaluation/run.py --min 0.95       # exit 1 if a score falls below 95%
+```
+
+CI runs it on every push. When a real site misbehaves, save its form as a new page in `evaluation/fixtures/`, add its gold values to `evaluation/cases.py`, and fix the extension until the score is back at 100%. These are synthetic pages, so a perfect score shows the common widget patterns work, not that every real site does.
+
 ## Limitations
 
 - Job sites: best on single-page forms such as Greenhouse, Lever and Ashby. Multi-step forms are filled page by page. Sites that require an account (Workday, LinkedIn Easy Apply) or show a CAPTCHA need you to finish in the tab. ApplyPilot never bypasses logins or CAPTCHAs.
@@ -136,6 +160,7 @@ Free-tier notes: Render's free service sleeps after 15 minutes idle, so the firs
 backend/    FastAPI app (app/), tests (tests/), requirements.txt
 frontend/   React app (src/pages/ holds one page per agent)
 extension/  Browser extension + Playwright tests
+evaluation/ Saved application pages, gold answers and the scoring script
 scripts/    setup.py and dev.py
 render.yaml Render blueprint for the backend
 ```
