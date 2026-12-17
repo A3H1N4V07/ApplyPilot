@@ -15,6 +15,7 @@ from app.routers.memory import router as memory_router
 from app.routers.pageloop import router as pageloop_router
 from app.routers.resume import router as resume_router
 from app.routers.templates import router as templates_router
+from app.routers.tokens import router as tokens_router
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # never log request URLs with tokens
@@ -43,5 +44,5 @@ def health():
     return {"status": "ok"}
 
 
-for router in (auth_router, resume_router, templates_router, email_router, answers_router, autofill_router, pageloop_router, agents_router, memory_router):
+for router in (auth_router, resume_router, templates_router, email_router, answers_router, autofill_router, pageloop_router, agents_router, memory_router, tokens_router):
     app.include_router(router)

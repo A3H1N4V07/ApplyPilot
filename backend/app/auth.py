@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import config
-from app.db import User, get_session
+from app.db import ApiToken, User, get_session, now
 from app.validation import email_address, single_line
 
 router = APIRouter(prefix="/v1/auth", tags=["auth"])
@@ -46,11 +46,39 @@ def read_token(token: str) -> dict:
         raise HTTPException(401, "Please sign in again.") from exc
 
 
+API_TOKEN_PREFIX = "apmcp_"
+# What an API token (used by MCP clients) may call. It can prepare work and look things up. It can never send an
+# email, save, change or delete anything, or create more tokens.
+API_TOKEN_ALLOWED = {
+    ("POST", "/v1/agents/run"), ("POST", "/v1/email/preview"), ("POST", "/v1/answers"), ("POST", "/v1/memory/search"),
+    ("GET", "/v1/templates"), ("GET", "/v1/resume"), ("GET", "/v1/auth/me"),
+}
+
+
+def hash_api_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _api_token_user(request: Request, session: Session, token: str) -> User:
+    row = session.scalar(select(ApiToken).where(ApiToken.token_hash == hash_api_token(token)))
+    user = session.get(User, row.user_id) if row else None
+    if row is None or user is None:
+        raise HTTPException(401, "This token is invalid or was revoked.")
+    if (request.method, request.url.path) not in API_TOKEN_ALLOWED:
+        raise HTTPException(403, "This token can prepare drafts and answers, but it cannot do that. Use ApplyPilot itself for sending, saving or deleting.")
+    row.last_used_at = now()
+    session.commit()
+    return user
+
+
 def current_user(request: Request, session: Session = Depends(get_session)) -> User:
     header = request.headers.get("authorization", "")
     if not header.startswith("Bearer "):
         raise HTTPException(401, "Please sign in.")
-    payload = read_token(header.removeprefix("Bearer "))
+    bearer = header.removeprefix("Bearer ")
+    if bearer.startswith(API_TOKEN_PREFIX):
+        return _api_token_user(request, session, bearer)
+    payload = read_token(bearer)
     user = session.get(User, payload["uid"])
     if user is None or user.sub != payload["sub"]:
         raise HTTPException(401, "Please sign in again.")
