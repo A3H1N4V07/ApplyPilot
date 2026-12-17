@@ -94,7 +94,9 @@ def main():
             def command(action, **data):
                 return page.evaluate("""([id, payload]) => new Promise(resolve => chrome.runtime.sendMessage(id, payload, response => resolve(response || {error: chrome.runtime.lastError?.message})))""", [extension_id, {"action": action, **data}])
 
-            opened = command("open", url=FORM); assert opened.get("status") == "opened", opened
+            opened = command("open", url=FORM)
+
+            assert opened.get("status") == "opened", opened
             form_page = next(p for p in context.pages if p.url.startswith(FORM))
             form_page.evaluate(FIXTURE)
             first = command("scan")
@@ -118,7 +120,8 @@ def main():
             submitted = command("submit", approval_hash=approval["approval_hash"])
             assert submitted["status"] == "submitted", submitted
             assert "error" in command("submit", approval_hash=approval["approval_hash"]), "approval reused"
-            opened = command("open", url=FORM); assert opened.get("status") == "opened", opened
+            opened = command("open", url=FORM)
+            assert opened.get("status") == "opened", opened
             branch_page = [p for p in context.pages if p.url.startswith(FORM)][-1]
             branch_page.evaluate(FIXTURE)
             branch_scan = command("scan")
@@ -126,7 +129,8 @@ def main():
             branch = command("advance")
             assert branch["status"] == "advanced" and branch["section"]["questions"][0]["question"] == "Alternative declaration", branch
             # A required file-upload question: the agent attaches the résumé through the picker iframe.
-            opened = command("open", url=FORM); assert opened.get("status") == "opened", opened
+            opened = command("open", url=FORM)
+            assert opened.get("status") == "opened", opened
             upload_page = [p for p in context.pages if p.url.startswith(FORM)][-1]
             upload_page.evaluate(FILE_FIXTURE)
             upload_scan = command("scan")
