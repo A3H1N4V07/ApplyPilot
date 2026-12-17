@@ -135,6 +135,37 @@ Users sign in with Google on the hosted site; each account's résumé, templates
 
 Free-tier notes: Render's free service sleeps after 15 minutes idle, so the first request takes about a minute. Gemini's free tier has rate limits. Vercel Hobby is for personal, non-commercial use.
 
+## The agents
+
+One request box on the Dashboard ("Ask ApplyPilot") sends your text to a LangGraph graph in `backend/app/agents/graph.py`:
+
+```mermaid
+graph TD;
+    start([request]) --> supervisor
+    supervisor -.-> email
+    supervisor -.-> answers
+    supervisor -.-> jobs
+    supervisor -.-> forms
+    email --> verifier
+    answers --> verifier
+    jobs --> verifier
+    forms --> verifier
+    verifier --> done([result])
+    supervisor -.-> done
+```
+
+| Node | What it does | Where it runs |
+|---|---|---|
+| **Supervisor** | Decides which specialist should take the request. Links and obvious patterns are routed by plain rules, so no AI call is spent. Only unclear text goes to the AI. A route the AI invents is rejected. | backend |
+| **Email agent** | Picks the role template, fills in recipient, company and role, writes the draft. | backend |
+| **Answer agent** | Writes résumé-grounded answers to application questions. | backend |
+| **Job / Forms agents** | Read and fill forms in your signed-in browser, so on the Dashboard they only prepare the hand-over (the link) to their own screen. | your browser, via the extension |
+| **Verifier** | Independent checks on what an agent produced: answers without a résumé quote or with `[placeholders]`; an email draft with an unfilled `{{placeholder}}`, a missing company or role, a template that did not match, or no résumé to attach. | backend |
+
+The graph only prepares work. Nothing is sent or submitted from it; the Email, Job and Forms screens keep their own review step and final click.
+
+Be clear about what this is: a fixed graph with a router, not agents that choose their own tools in open-ended loops. The Verifier is rule-based text checking, not a second AI. The page loop (below) is the part where the AI decides moves.
+
 ## Review before anything is sent
 
 Each agent works through to one review screen, and nothing is submitted or sent until you click the final button: the form is filled first (Job, Google Forms), or the email is written first (Email), then you review and press Submit or Send once.
