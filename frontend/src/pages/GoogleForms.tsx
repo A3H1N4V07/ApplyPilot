@@ -5,6 +5,7 @@ import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
 import FieldEditor, { isEmpty, Meta, ReviewSummary, Value } from "../components/FieldEditor";
 import ResumeCard from "../components/ResumeCard";
+import { remember } from "../memory";
 import { extension } from "../extension";
 
 type Question = Field & { section_index: number; manual: boolean; declaration: boolean };
@@ -42,6 +43,7 @@ export default function GoogleForms() {
   const [values, setValues] = usePersisted<Record<string, Value>>("forms:values", {});
   const [statuses, setStatuses] = usePersisted<Record<string, string>>("forms:statuses", {});
   const [metas, setMetas] = usePersisted<Record<string, Meta>>("forms:metas", {});
+  const [keep, setKeep] = usePersisted("forms:remember", true);
   const [manualDone, setManualDone] = usePersisted("forms:manual", false);
   const started = useRef(Date.now());
   const log = (step: string) => setActivity(old => [...old, `${step} · ${Math.round((Date.now() - started.current) / 1000)}s`]);
@@ -68,7 +70,7 @@ export default function GoogleForms() {
       const planned = Object.fromEntries(plan.answers.map(a => [a.id, a.value]));
       setValues(old => ({ ...old, ...planned }));
       setStatuses(old => ({ ...old, ...Object.fromEntries(plan.answers.map(a => [a.id, a.status])) }));
-      setMetas(old => ({ ...old, ...Object.fromEntries(plan.answers.map(a => [a.id, { confidence: a.confidence, source: a.source }])) }));
+      setMetas(old => ({ ...old, ...Object.fromEntries(plan.answers.map(a => [a.id, { confidence: a.confidence, source: a.source, memory: a.memory }])) }));
       const done = await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, planned).filter(a => !section.questions.find(q => q.id === a.id)?.declaration), attachment: await attachmentFor(section.questions) });
       filled(done);
       const next = await extension("advance");
@@ -118,7 +120,11 @@ export default function GoogleForms() {
     const submitted = await extension("submit", { approval_hash: approval.approval_hash });
     log(submitted.status === "submitted" ? "Google confirmed the response." : "Submission status is uncertain.");
     setNote(submitted.message);
-    if (submitted.status === "submitted") setSections([]);
+    if (submitted.status === "submitted") {
+      if (keep) await remember(all.filter(q => ["paragraph", "text"].includes(q.type) && typeof values[q.id] === "string")
+        .map(q => ({ question: q.question, answer: String(values[q.id]), context: "Google Form", source: "forms" as const })));
+      setSections([]);
+    }
   });
 
   const editor = (q: Question) => <FieldEditor key={q.id} field={q} value={values[q.id]} status={statuses[q.id]} meta={metas[q.id]} hasResume={!!resume?.has_resume}
@@ -150,6 +156,7 @@ export default function GoogleForms() {
       <ReviewSummary statuses={statuses} metas={metas} />
       {sections.map(s => <div key={s.section_index}><h3>Section {s.section_index + 1}</h3>{s.questions.map(editor)}</div>)}
       {all.some(q => q.manual && q.required) && <label className="inline"><input type="checkbox" checked={manualDone} onChange={e => setManualDone(e.target.checked)} /> I completed the manual fields in the form tab</label>}
+      <label className="inline"><input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} /> Remember my written answers so similar questions start from them next time</label>
       {unresolved.length > 0 && <p className="notice">Still required: {unresolved.map(q => q.question).join("; ")}</p>}
       <p><button disabled={busy || unresolved.length > 0} onClick={() => void submit()}>{busy ? "Submitting…" : "Submit form"}</button></p>
     </section>}

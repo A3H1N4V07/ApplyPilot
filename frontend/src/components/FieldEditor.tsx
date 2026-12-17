@@ -6,7 +6,7 @@ const STATUS: Record<string, string> = {
   needs_you: "Needs your answer", manual: "Do this in the form tab", confirm: "Confirm yourself",
 };
 
-export type Meta = { confidence?: string; source?: string };
+export type Meta = { confidence?: string; source?: string; memory?: { question: string; context: string; how: string } };
 const CONFIDENCE: Record<string, string> = { high: "Backed by your résumé", medium: "Partly backed", low: "Check this one" };
 
 /* One line above the review list: how many answers deserve a careful look before you submit. */
@@ -41,6 +41,7 @@ export default function FieldEditor({ field, value, status, meta, onChange, hasR
     <label htmlFor={id}>{field.question}{field.required ? " *" : ""} {status && <span className={"chip " + status}>{STATUS[status] || status}</span>}
       {status === "ai" && meta?.confidence && <span className={"chip conf-" + meta.confidence}>{CONFIDENCE[meta.confidence] || meta.confidence}</span>}</label>
     {input}
+    {meta?.memory && <p className="hint">Offered your earlier answer to “{meta.memory.question}”{meta.memory.context ? ` (${meta.memory.context})` : ""} as a starting point.</p>}
     {meta?.source && <details className="source"><summary>Why this answer</summary><p>{status === "ai" ? "From your résumé: " : "Source: "}<q>{meta.source}</q></p></details>}
   </div>;
 }

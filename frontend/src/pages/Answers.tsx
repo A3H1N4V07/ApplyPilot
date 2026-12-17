@@ -3,8 +3,9 @@ import { api, message } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
 import ResumeCard from "../components/ResumeCard";
+import { remember } from "../memory";
 
-type Answer = { question: string; answer: string; sources?: string[]; placeholders?: string[]; confidence?: string };
+type Answer = { question: string; answer: string; sources?: string[]; placeholders?: string[]; confidence?: string; memory?: { question: string; context: string } | null };
 const CONFIDENCE: Record<string, string> = { high: "Backed by your résumé", medium: "Partly backed", low: "Check this one" };
 
 export default function Answers() {
@@ -16,6 +17,7 @@ export default function Answers() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(-1);
+  const [kept, setKept] = useState<Record<number, string>>({});
 
   async function generate(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(""); setAnswers([]);
@@ -29,6 +31,11 @@ export default function Answers() {
   async function copy(index: number) {
     await navigator.clipboard.writeText(answers[index].answer);
     setCopied(index); setTimeout(() => setCopied(-1), 1500);
+  }
+
+  async function keep(index: number) {
+    const saved = await remember([{ question: answers[index].question, answer: answers[index].answer, context: "Answer assistant", source: "answers" }]);
+    setKept(old => ({ ...old, [index]: saved ? "Remembered" : "Not saved (finish any [placeholders] first)" }));
   }
 
   return <AgentPage id="answers" description="Paste application questions. The agent reads your résumé and writes a ready-to-paste answer to each one.">
@@ -52,7 +59,9 @@ export default function Answers() {
       {item.answer && <p className="hint"><span className={"chip conf-" + (item.confidence || "low")}>{CONFIDENCE[item.confidence || "low"]}</span>
         {item.placeholders?.length ? <> Fill in before sending: {item.placeholders.join(", ")}</> : null}</p>}
       {!!item.sources?.length && <details className="source"><summary>Why this answer</summary><ul>{item.sources.map(q => <li key={q}><q>{q}</q></li>)}</ul></details>}
-      {item.answer && <button className="secondary" onClick={() => void copy(index)}>{copied === index ? "Copied" : "Copy"}</button>}
+      {item.memory && <p className="hint">Started from your earlier answer to “{item.memory.question}”.</p>}
+      {item.answer && <p><button className="secondary" onClick={() => void copy(index)}>{copied === index ? "Copied" : "Copy"}</button>{" "}
+        <button className="secondary" onClick={() => void keep(index)}>Remember this answer</button> <span className="hint">{kept[index]}</span></p>}
     </section>)}
   </AgentPage>;
 }

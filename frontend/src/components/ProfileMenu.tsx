@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useSignedIn } from "../context";
 import { Icon } from "../icons";
 
-/* Avatar in the top-right corner: Profile, Résumé, Templates, Sign out. */
+/* Avatar in the top-right corner: Profile, Résumé, Templates, Answer memory, Sign out. */
 export default function ProfileMenu() {
   const { user, signOut } = useSignedIn();
   const [open, setOpen] = useState(false);
@@ -38,6 +38,7 @@ export default function ProfileMenu() {
           {item("/account/profile", "user", "Profile")}
           {item("/account/resume", "file", "Résumé")}
           {item("/account/templates", "template", "Templates")}
+          {item("/account/memory", "file", "Answer memory")}
           <hr />
           <button type="button" role="menuitem" onClick={() => { signOut(); navigate("/"); }}><Icon name="logout" /> Sign out</button>
         </div>

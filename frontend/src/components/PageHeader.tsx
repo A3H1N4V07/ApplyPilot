@@ -16,7 +16,7 @@ export function AgentPage({ id, description, children }: { id: string; descripti
   );
 }
 
-const TABS = [["/account/profile", "user", "Profile"], ["/account/resume", "file", "Résumé"], ["/account/templates", "template", "Templates"]] as const;
+const TABS = [["/account/profile", "user", "Profile"], ["/account/resume", "file", "Résumé"], ["/account/templates", "template", "Templates"], ["/account/memory", "file", "Answer memory"]] as const;
 
 /* Wraps the account pages and shows their tab switcher. */
 export function AccountPage({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {

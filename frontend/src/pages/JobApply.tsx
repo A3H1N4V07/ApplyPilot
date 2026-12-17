@@ -7,6 +7,7 @@ import FieldEditor, { isEmpty, Meta, ReviewSummary, Value } from "../components/
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
 import { LOOP_FIELDS, runPageLoop } from "../pageLoop";
+import { remember } from "../memory";
 
 type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean; unopened?: string[] };
 type Result = { status: string; message?: string; missing?: string[] };
@@ -19,6 +20,7 @@ export default function JobApply() {
   const [statuses, setStatuses] = usePersisted<Record<string, string>>("jobs:statuses", {});
   const [metas, setMetas] = usePersisted<Record<string, Meta>>("jobs:metas", {});
   const [stopBeforeSubmit, setStopBeforeSubmit] = usePersisted("jobs:stop", false);
+  const [keep, setKeep] = usePersisted("jobs:remember", true);
   const [activity, setActivity] = usePersisted<string[]>("jobs:activity", []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +39,7 @@ export default function JobApply() {
     log(`Prepared answers: ${plan.answers.filter(a => a.status === "profile").length} from your profile, ${plan.answers.filter(a => a.status === "ai").length} AI drafts, ${plan.answers.filter(a => a.status === "needs_you").length} need you`);
     setValues(Object.fromEntries(plan.answers.map(a => [a.id, a.value])));
     setStatuses(Object.fromEntries(plan.answers.map(a => [a.id, a.status])));
-    setMetas(Object.fromEntries(plan.answers.map(a => [a.id, { confidence: a.confidence, source: a.source }])));
+    setMetas(Object.fromEntries(plan.answers.map(a => [a.id, { confidence: a.confidence, source: a.source, memory: a.memory }])));
     setScan(scanned);
     if (scanned.captcha) log("This page shows a CAPTCHA. You will need to complete it in the tab.");
   }
@@ -63,7 +65,7 @@ export default function JobApply() {
     log(plan.ai_error || "Asked the AI again");
     setValues(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => isEmpty(old[a.id]) && !isEmpty(a.value)).map(a => [a.id, a.value])) }));
     setStatuses(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => !isEmpty(a.value)).map(a => [a.id, a.status])) }));
-    setMetas(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => !isEmpty(a.value)).map(a => [a.id, { confidence: a.confidence, source: a.source }])) }));
+    setMetas(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => !isEmpty(a.value)).map(a => [a.id, { confidence: a.confidence, source: a.source, memory: a.memory }])) }));
   });
 
   const missing = scan ? scan.fields.filter(f => f.required && f.type !== "manual" && isEmpty(values[f.id])) : [];
@@ -72,6 +74,11 @@ export default function JobApply() {
     const answers = scan.fields.filter(f => !isEmpty(values[f.id])).map(f => ({ id: f.id, value: values[f.id] }));
     const attachment = answers.some(a => a.value === "__resume__") ? await api("/v1/resume/file-base64") : null;
     const filled = await extension<{ problems: string[]; failed: string[] }>("job_fill", { scan_id: scan.scan_id, answers, attachment });
+    if (keep) {   // the answers you just reviewed become reusable wording
+      const saved = await remember(scan.fields.filter(f => ["paragraph", "text"].includes(f.type) && typeof values[f.id] === "string")
+        .map(f => ({ question: f.question, answer: String(values[f.id]), context: scan.title.slice(0, 120), source: "jobs" as const })));
+      if (saved) log(`Remembered ${saved} written answer(s) for next time`);
+    }
     log(`Filled ${answers.length} fields` + (filled.problems.length ? `; could not fill: ${filled.problems.join(", ")}` : ""));
     /* Fields the quick fill could not confirm go to the page loop, which looks at the page and works the control step by step. */
     const stubborn = (filled.failed || []).filter(id => !isEmpty(values[id]));
@@ -115,6 +122,7 @@ export default function JobApply() {
       <ReviewSummary statuses={statuses} metas={metas} />
       {scan.fields.map(field => <FieldEditor key={field.id} field={field} value={values[field.id]} status={statuses[field.id]} meta={metas[field.id]} hasResume={!!resume?.has_resume}
         onChange={value => setValues(old => ({ ...old, [field.id]: value }))} />)}
+      <label className="inline"><input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} /> Remember my written answers so similar questions start from them next time</label>
       {scan.has_submit && <label className="inline"><input type="checkbox" checked={stopBeforeSubmit} onChange={e => setStopBeforeSubmit(e.target.checked)} /> Fill only: I will check the tab and submit myself</label>}
       {missing.length > 0 && <p className="notice">Required fields still empty: {missing.map(f => f.question).join("; ")}</p>}
       <p><button disabled={busy || missing.length > 0} onClick={() => void fillAndContinue()}>

@@ -249,3 +249,5 @@ details { margin: 14px 0; } summary { cursor: pointer; color: var(--mint); font-
 .trace li strong { color: #7ee2b8; margin-right: 4px; }
 .draft { white-space: pre-wrap; background: #121a17; border: 1px solid #2a3a33; border-radius: 10px; padding: 12px; font-family: inherit; }
 .ask-answer { margin-top: 12px; } .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.memory-item, .memory-hit { border-top: 1px solid #2a3a33; padding: 8px 0; } .memory-item h3, .memory-hit strong { font-size: 0.95rem; }

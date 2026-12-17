@@ -3,8 +3,8 @@ import { Link } from "react-router-dom";
 import { api, message, User } from "../api";
 
 type AiStatus = {
-  configured: boolean; model: string; fast_model: string; rpm: number; cache_seconds: number;
-  usage: { calls: number; cache_hits: number; retries: number; rate_limited: number; errors: number; prompt_tokens: number; completion_tokens: number; queued_seconds: number; last_error: string };
+  configured: boolean; model: string; fast_model: string; embed_model?: string; rpm: number; cache_seconds: number;
+  usage: { calls: number; embed_calls?: number; cache_hits: number; retries: number; rate_limited: number; errors: number; prompt_tokens: number; completion_tokens: number; queued_seconds: number; last_error: string };
 };
 import { AccountPage } from "../components/PageHeader";
 import { useSignedIn } from "../context";
@@ -51,7 +51,8 @@ export default function Profile() {
     </section>
     {ai?.configured && <section>
       <h2>AI usage</h2>
-      <p className="hint">Model <strong>{ai.model}</strong>{ai.fast_model !== ai.model && <> (simple steps: <strong>{ai.fast_model}</strong>)</>}. Calls are spaced to {ai.rpm || "no"} per minute and repeated prompts are cached for {Math.round(ai.cache_seconds / 60)} minutes, so the free tier stretches further. Counts since the backend started.</p>
+      <p className="hint">Model <strong>{ai.model}</strong>{ai.fast_model !== ai.model && <> (simple steps: <strong>{ai.fast_model}</strong>)</>}.{" "}
+        {ai.embed_model ? <>Answer memory searches by meaning with <strong>{ai.embed_model}</strong>.</> : <>Answer memory uses keyword search (set EMBED_MODEL to add search by meaning).</>} Calls are spaced to {ai.rpm || "no"} per minute and repeated prompts are cached for {Math.round(ai.cache_seconds / 60)} minutes, so the free tier stretches further. Counts since the backend started.</p>
       <div className="readiness">
         {item(true, `${ai.usage.calls} AI calls`, `${ai.usage.prompt_tokens + ai.usage.completion_tokens} tokens · ${ai.usage.cache_hits} answered from cache`)}
         {item(ai.usage.rate_limited === 0, `${ai.usage.rate_limited} rate-limit hits`, ai.usage.rate_limited ? "The provider said slow down. Lower LLM_RPM or use a model with more free quota." : `${ai.usage.retries} retries · ${ai.usage.queued_seconds}s spent waiting for a free slot`)}

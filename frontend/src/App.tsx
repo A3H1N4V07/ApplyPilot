@@ -12,6 +12,7 @@ import Login from "./pages/Login";
 import Profile from "./pages/Profile";
 import ResumePage from "./pages/ResumePage";
 import Templates from "./pages/Templates";
+import MemoryPage from "./pages/MemoryPage";
 
 function ScrollTop() {
   const { pathname } = useLocation();
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="/account/profile" element={<Profile />} />
           <Route path="/account/resume" element={<ResumePage />} />
           <Route path="/account/templates" element={<Templates />} />
+          <Route path="/account/memory" element={<MemoryPage />} />
           <Route path="/account" element={<Navigate to="/account/profile" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
