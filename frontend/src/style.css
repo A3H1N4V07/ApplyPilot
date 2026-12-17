@@ -242,3 +242,10 @@ details { margin: 14px 0; } summary { cursor: pointer; color: var(--mint); font-
 
 .chip.conf-high { background: #1f4a37; color: #b8f3d4; } .chip.conf-medium { background: #403a22; color: #f3df9f; } .chip.conf-low { background: #4b2e2b; color: #ffc9bf; }
 .source { margin: 4px 0 0; font-size: 0.85rem; color: #9aa7a1; } .source summary { cursor: pointer; } .source p, .source ul { margin: 4px 0 0; } .source q { color: #cfd6da; }
+
+.ask { margin-bottom: 8px; } .ask textarea { width: 100%; }
+.trace { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.trace li { background: #1b2a24; border: 1px solid #2a4438; border-radius: 10px; padding: 6px 10px; font-size: 0.85rem; }
+.trace li strong { color: #7ee2b8; margin-right: 4px; }
+.draft { white-space: pre-wrap; background: #121a17; border: 1px solid #2a3a33; border-radius: 10px; padding: 12px; font-family: inherit; }
+.ask-answer { margin-top: 12px; } .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

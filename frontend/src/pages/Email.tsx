@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, message } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
@@ -22,7 +21,8 @@ export default function Email() {
   const [params, setParams] = useSearchParams();
   const [gmail, setGmail] = useState<Gmail | null>(null);
   const [roles, setRoles] = useState<Record<string, string>>({});
-  const [form, setForm] = useState({ recipient: "", company: "", role: "", template_role: "" });
+  const handoff = (useLocation().state as { prefill?: { recipient?: string; company?: string; role?: string } } | null)?.prefill;
+  const [form, setForm] = useState({ recipient: handoff?.recipient || "", company: handoff?.company || "", role: handoff?.role || "", template_role: "" });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [attachment, setAttachment] = useState<"saved" | "upload" | "none">("saved");
   const [file, setFile] = useState<File | null>(null);

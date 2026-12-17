@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { AGENTS, NEEDS_LABEL } from "../agents";
 import AgentCard from "../components/AgentCard";
+import AskAgents from "../components/AskAgents";
 import { useSignedIn } from "../context";
 import { useExtensionInstalled } from "../extension";
 
@@ -20,6 +21,7 @@ export default function Dashboard() {
         </div>
       </div>
       {!resume?.has_resume && <p className="notice">Start by <Link to="/account/resume">uploading your résumé</Link>. Every agent uses it.</p>}
+      {resume?.has_resume && <AskAgents />}
       <div className="agent-grid">
         {AGENTS.map(agent => {
           const missing = agent.needs.filter(need => !ready[need] && !(need === "extension" && extensionFound === null));
