@@ -67,9 +67,17 @@
       return texts;
     } catch { return []; }
   }
+  /* The box that shows what a custom dropdown currently holds. Libraries put their "select" class on the input itself,
+     which holds no text, so start above it. The control (input plus chosen value) is the tightest container that shows the
+     choice without pulling in the question label. */
+  function controlBox(el) {
+    const from = el.parentElement || el;
+    return from.closest('[class*="control"],[class*="Control"]')
+      || from.closest('[class*="select"],[class*="Select"],[class*="combobox"],[class*="dropdown"],[class*="field"],[class*="question"]')
+      || from.parentElement || from;
+  }
   function shownText(el) {
-    const box = el.closest('[class*="select"],[class*="Select"],[class*="combobox"],[class*="dropdown"],[class*="field"],[class*="question"]') || el.parentElement?.parentElement || el.parentElement;
-    return norm((box?.innerText || "") + " " + (el.value || ""));
+    return norm((controlBox(el).innerText || "") + " " + (el.value || ""));
   }
 
   function textOf(el) {
@@ -302,16 +310,21 @@
           field.elements.forEach((input, i) => { if (input.checked !== wanted.includes(field.options[i].toLowerCase())) input.click(); });
         } else if (field.combobox) {
           el.focus();
-          setNative(el, String(value));
-          await pause(700);
-          const option = bestMatch(optionNodes(), value, optionText);
+          // Long lists (countries) are left as text at scan time. Some ignore typing, so pick from the open menu first and
+          // type only when it has no match (search-as-you-type fields such as a city).
+          let option = bestMatch(await openMenu(el), value, optionText);
+          if (!option) {
+            setNative(el, String(value));
+            await pause(700);
+            option = bestMatch(optionNodes(), value, optionText);
+          }
           if (option) { mouse(option, ["mousedown", "mouseup", "click"]); field.chosen = optionText(option); }
           else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
           await pause(200);
         } else {
           setNative(el, String(value));
         }
-        if ((field.custom || field.combobox) && value !== "__resume__" && !boxText(el).includes(norm(value))) failed.push(id);
+        if ((field.custom || field.combobox) && value !== "__resume__" && !shows(el, field, norm(value))) failed.push(id);
       } catch {
         problems.push(field.question);
         failed.push(id);
@@ -388,8 +401,14 @@
     return { elements };
   }
   function boxText(el) {
-    const box = el.closest('[class*="select"],[class*="Select"],[class*="combobox"],[class*="dropdown"],[class*="field"],[class*="question"]') || el.parentElement?.parentElement || el.parentElement;
-    return norm(box?.innerText || "");   // what the page shows, not what was typed into the box
+    return norm(controlBox(el).innerText || "");   // what the page shows, not what was typed into the box
+  }
+  /* Does the control show the wanted value? A picker may show only part of the clicked option (a dial code for "India +91"). */
+  function shows(el, field, wanted) {
+    const shown = boxText(el);
+    if (shown.includes(wanted)) return true;
+    const chosen = norm(field.chosen || "");
+    return !!chosen && shown.length >= 2 && !/^select|^choose|^search/.test(shown) && (chosen.includes(shown) || shown.includes(chosen));
   }
   async function act(kind, ref, text, targetId) {
     const el = refs.get(ref);
@@ -416,7 +435,9 @@
     if (!field) throw Error("Scan the page again.");
     const [el] = field.elements;
     const wanted = norm(expected);
-    const ok = field.custom || field.combobox ? boxText(el).includes(wanted) : norm(String(valueOf(field))).includes(wanted);
+    const plain = text => norm(text).replace(/[^\p{L}\p{N}]/gu, "");   // inputs that reformat ("98765 43210", "(987) 654-3210") still match
+    const have = String(valueOf(field));
+    const ok = field.custom || field.combobox ? shows(el, field, wanted) : norm(have).includes(wanted) || (!!plain(wanted) && plain(have).includes(plain(wanted)));
     if (ok && (field.custom || field.combobox)) field.chosen = clean(expected);
     return { ok, shown: short(field.custom || field.combobox ? boxText(el) : String(valueOf(field)), 120) };
   }
