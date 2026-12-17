@@ -137,6 +137,27 @@ Users sign in with Google on the hosted site; each account's résumé, templates
 
 Free-tier notes: Render's free service sleeps after 15 minutes idle, so the first request takes about a minute. Gemini's free tier has rate limits. Vercel Hobby is for personal, non-commercial use.
 
+## MCP server
+
+`mcp_server/server.py` exposes ApplyPilot to any MCP client (Claude Desktop, Claude Code, Cursor and others) over stdio. From the client you can say "draft an email to hr@acme.com for the Backend role at Acme" or "answer these three application questions" and it uses your résumé, templates and answer memory.
+
+| Tool | What it does |
+|---|---|
+| `ask_applypilot` | Hands any request to the Supervisor, which picks the agent (the same graph as the Dashboard box) |
+| `draft_email` | Drafts a recruiter email from your role template |
+| `write_answers` | Writes résumé-grounded answers with confidence and résumé quotes |
+| `search_answer_memory` | Finds answers you approved earlier to similar questions |
+| `list_email_templates`, `get_profile` | Read-only lookups |
+
+**What it cannot do, by design:** there is no tool that sends an email, submits a form, saves or deletes anything. That is enforced by the backend, not by the client being polite: the MCP server uses an API token, and the backend rejects every call outside a short allowlist (`API_TOKEN_ALLOWED` in `backend/app/auth.py`) with HTTP 403. Review and the final click stay in the ApplyPilot app. The job and Google Forms agents need your signed-in browser, so they are not MCP tools; `ask_applypilot` hands their links back for you to open in the app.
+
+Setup:
+1. `pip install -r mcp_server/requirements.txt`
+2. In the app, open **Profile → Use ApplyPilot from an AI app (MCP)** and create a token. It is shown once, and ApplyPilot stores only a hash, so you can revoke it there at any time (up to 5 tokens).
+3. Paste the config shown into the client's MCP settings (Claude Desktop: `claude_desktop_config.json`) and restart the client. It sets `APPLYPILOT_URL` (your backend, `http://localhost:8000` locally) and `APPLYPILOT_TOKEN`.
+
+A token holder can read your résumé and profile and spend your AI quota, so treat it like a password. `python mcp_server/test_server.py` starts the real backend with a fake AI and drives the server through the MCP protocol; CI runs it.
+
 ## Answer memory (RAG)
 
 Retrieval is used in exactly one place, on purpose. Your résumé is one page, so it goes into every prompt whole; searching it would only risk missing something. What does grow without limit is **the answers you have approved before**: after a few dozen applications there are hundreds, each worded a little differently ("Why do you want to join us?", "What motivates you to apply here?"). So that is what gets searched.
@@ -240,6 +261,7 @@ CI runs it on every push. When a real site misbehaves, save its form as a new pa
 backend/    FastAPI app (app/), tests (tests/), requirements.txt
 frontend/   React app (src/pages/ holds one page per agent)
 extension/  Browser extension + Playwright tests
+mcp_server/ MCP server (stdio) and its end-to-end test
 evaluation/ Saved application pages, gold answers and the scoring scripts (forms and memory retrieval)
 scripts/    setup.py and dev.py
 render.yaml Render blueprint for the backend
