@@ -135,6 +135,17 @@ Users sign in with Google on the hosted site; each account's résumé, templates
 
 Free-tier notes: Render's free service sleeps after 15 minutes idle, so the first request takes about a minute. Gemini's free tier has rate limits. Vercel Hobby is for personal, non-commercial use.
 
+## The page loop
+
+The fast path in the extension fills fields it understands (plain inputs, native selects, common dropdown libraries). When it cannot confirm a field, for example a menu whose choices it cannot read, the app runs a short loop on that one field:
+
+1. **Look:** the extension returns a compact snapshot of the page's controls (role, name, value, open or closed), not raw HTML.
+2. **Decide:** the backend asks the AI for one move (`/v1/autofill/act`).
+3. **Act:** the extension performs it: click, type, or press a key.
+4. **Check:** the extension reads what the page now shows for that field. Only this check counts as success.
+
+Safety rules are enforced in code, not in the prompt: the loop never submits, goes to the next step or follows links; typed text can only be part of the value you already approved; a repeated move is dropped; the page text is passed as data. It runs on at most three fields per page and five moves per field, and each move is one AI call, so it stays within a free tier. Anything it cannot set is listed in the activity log for you to choose in the tab.
+
 ## Evaluation
 
 `evaluation/` holds saved application pages written in different styles (plain HTML, react-select-style comboboxes, button listboxes, a two-step form) with gold answers. The script loads the real extension in Chromium and scores how well it finds questions, reads dropdown choices and fills the right values. It needs no AI key.
@@ -143,7 +154,10 @@ Free-tier notes: Render's free service sleeps after 15 minutes idle, so the firs
 python evaluation/run.py                  # all cases, prints a table, writes evaluation/results.json
 python evaluation/run.py native listbox   # some cases
 python evaluation/run.py --min 0.95       # exit 1 if a score falls below 95%
+python evaluation/run.py --no-loop        # fast path only, to see what the page loop adds
 ```
+
+The harness reports a **loop** column: fields the fast path could not confirm that the page loop then fixed. It uses a small rule-based stand-in for the AI decision (`evaluation/policy.py`), so the browser side is scored without an API key. On the current pages the fast path alone fills 94% of values correctly and the loop brings that to 100%. The AI's own choices are covered by backend tests with a fake model; they have not been scored against a real model yet.
 
 CI runs it on every push. When a real site misbehaves, save its form as a new page in `evaluation/fixtures/`, add its gold values to `evaluation/cases.py`, and fix the extension until the score is back at 100%. These are synthetic pages, so a perfect score shows the common widget patterns work, not that every real site does.
 

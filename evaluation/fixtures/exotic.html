@@ -1,0 +1,21 @@
+<!doctype html><html><head><title>Site Reliability Engineer - Initech</title></head><body>
+<h1>Site Reliability Engineer</h1><p>Menus the fast path cannot read: options are role="menuitem" in a popup attached to the end of the page.</p>
+<form onsubmit="event.preventDefault(); document.body.innerHTML='<h1>Thank you</h1>'">
+  <label for="fn">First name *</label><input id="fn" required>
+  <label for="em">Email *</label><input id="em" type="email" required>
+  <label for="shift">Preferred shift *</label><div class="field"><input id="shift" role="combobox" aria-expanded="false" autocomplete="off"><span id="shift-v"></span></div>
+  <label for="mode">Work mode *</label><div class="field"><input id="mode" role="combobox" aria-expanded="false" autocomplete="off"><span id="mode-v"></span></div>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+function popup(id, labels, openOn) {
+  const input = document.getElementById(id), shown = document.getElementById(id + '-v');
+  const menu = document.createElement('div'); menu.hidden = true; menu.setAttribute('role', 'menu'); menu.style.cssText = 'position:fixed;left:20px;top:20px;border:1px solid #888;background:#fff;z-index:9';
+  for (const label of labels) { const item = document.createElement('div'); item.setAttribute('role', 'menuitem'); item.textContent = label; item.onclick = () => { shown.textContent = label; input.value = ''; menu.hidden = true; }; menu.append(item); }
+  document.body.append(menu);
+  if (openOn === 'click') input.addEventListener('mousedown', () => { menu.hidden = false; });
+  else input.addEventListener('keydown', e => { if (e.key === 'ArrowDown') menu.hidden = false; });
+}
+popup('shift', ['Morning', 'Evening', 'Night'], 'click');
+popup('mode', ['On-site', 'Hybrid', 'Remote'], 'keyboard');
+</script></body></html>

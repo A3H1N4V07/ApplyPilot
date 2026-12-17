@@ -1,7 +1,8 @@
 """Gold data for the evaluation fixtures.
 
 Each case is a saved application page plus what a perfect agent would find and fill:
-  fields: question -> {"value": what should end up in the field, "type": optional field type, "options": optional choices}
+  fields: question -> {"value": what should end up in the field, "type": optional field type, "options": optional choices,
+          "loop": True if only the page loop can fill it}
 A case can have several steps (pages reached with Next). "__resume__" means the saved résumé file.
 """
 
@@ -68,5 +69,15 @@ CASES = [
                 "Do you need visa sponsorship?": {"value": "No", "options": ["Yes", "No"]},
             }},
         ],
+    },
+    {
+        "name": "exotic",
+        "page": "exotic.html",
+        "steps": [{"fields": {
+            "First name": {"value": "Maya"},
+            "Email": {"value": "maya@example.com", "type": "email"},
+            "Preferred shift": {"value": "Evening", "loop": True},
+            "Work mode": {"value": "Remote", "loop": True},
+        }}],
     },
 ]
