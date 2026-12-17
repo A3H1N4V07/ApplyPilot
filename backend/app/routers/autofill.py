@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import config, llm
+from app import config, grounding, llm
 from app.auth import current_user
 from app.db import User, get_session
 from app.routers.resume import require_resume
@@ -105,7 +105,10 @@ SYSTEM = (
     "location), yes/no questions about where the candidate is based or whether they live in a listed place (answer "
     "truthfully from their location), and \"how did you hear about this job\" (choose a neutral listed source such as "
     "a job board, LinkedIn, the company website or Other). "
-    'Return JSON: {"answers": [{"id": "...", "value": ...}]}.'
+    "For every answer also return \"evidence\": a short quote copied word for word from the résumé that supports it "
+    "(at most 25 words, or an empty string when nothing in the résumé supports it), and \"confidence\": "
+    "\"high\", \"medium\" or \"low\" for how sure you are. "
+    'Return JSON: {"answers": [{"id": "...", "value": ..., "evidence": "...", "confidence": "high|medium|low"}]}.'
 )
 
 
@@ -137,7 +140,7 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
     pending: list[Field_] = []
     generic_file_used = False
     for field in data.fields:
-        entry = {"id": field.id, "question": field.question, "type": field.type, "value": "", "status": "needs_you"}
+        entry = {"id": field.id, "question": field.question, "type": field.type, "value": "", "status": "needs_you", "confidence": "", "source": ""}
         if field.type == "manual":
             entry["status"] = "manual"
         elif field.type == "declaration":
@@ -145,16 +148,16 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
         elif field.type == "file":
             generic = re.fullmatch(r"\s*(attach|upload|choose files?|browse|select files?|file upload|add file)\s*", field.question, re.I)
             if RESUME_FILE.search(field.question) or (generic and not generic_file_used):
-                entry.update(value="__resume__", status="resume")
+                entry.update(value="__resume__", status="resume", confidence="high", source="Your saved résumé file")
                 generic_file_used = generic_file_used or bool(generic)
         elif SENSITIVE.search(field.question):
             pass  # the candidate answers these personally
         else:
             fact = fact_for(field.question, field.type, profile, user)
             if fact and field.type in TEXT_TYPES:
-                entry.update(value=fact, status="profile")
+                entry.update(value=fact, status="profile", confidence="high", source="Your saved profile")
             elif fact and field.type in CHOICE_TYPES and _match_option(field, fact):
-                entry.update(value=_match_option(field, fact), status="profile")
+                entry.update(value=_match_option(field, fact), status="profile", confidence="high", source="Your saved profile")
             else:
                 pending.append(field)
         results[field.id] = entry
@@ -168,11 +171,14 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
         )
         try:
             reply = await llm.chat_json(SYSTEM, prompt, timeout=40.0)
-            by_id = {str(item.get("id")): item.get("value") for item in reply.get("answers", []) if isinstance(item, dict)}
+            by_id = {str(item.get("id")): item for item in reply.get("answers", []) if isinstance(item, dict)}
+            known = grounding.source_text(resume.text, profile)
             for field in pending:
-                value = _clean(field, by_id.get(field.id))
+                item = by_id.get(field.id, {})
+                value = _clean(field, item.get("value"))
                 if value:
-                    results[field.id].update(value=value, status="ai")
+                    quote = grounding.verified_quote(item.get("evidence"), known)
+                    results[field.id].update(value=value, status="ai", source=quote, confidence=grounding.rate(item.get("confidence"), quote))
         except HTTPException as exc:
             ai_error = str(exc.detail)
     elif pending:
