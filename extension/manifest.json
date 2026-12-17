@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ApplyPilot",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Fills job applications and Google Forms from your résumé after you review the answers.",
   "permissions": ["tabs", "storage", "scripting"],
   "host_permissions": ["https://*/*"],

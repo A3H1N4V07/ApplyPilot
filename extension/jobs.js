@@ -26,25 +26,38 @@
       || items.find(item => norm(text(item)).includes(target)) || null;
   }
   const mouse = (el, types) => { for (const type of types) el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, view: window })); };
-  /* Opens a custom dropdown (react-select, headless/ARIA listboxes, MUI) and returns its option elements. */
+  /* Opens a custom dropdown (react-select, headless/ARIA listboxes, MUI) and returns its option elements.
+     Tries a mouse click, then the keyboard, then the arrow icon, because libraries open on different events. */
+  const CLICK = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
   async function openMenu(el) {
     const before = new Set(optionNodes());
     el.scrollIntoView?.({ block: "center" });
-    el.focus?.();
-    mouse(el, ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]);
-    let found = [];
-    for (let attempt = 0; attempt < 10 && !found.length; attempt++) {
-      await pause(120);
-      found = optionNodes().filter(node => !before.has(node));
-      if (attempt === 3 && !found.length) el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    const control = el.closest('[class*="control"],[class*="Control"]') || el;
+    const attempts = [
+      () => { el.focus?.(); mouse(el, CLICK); },
+      () => { el.focus?.(); for (const type of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(type, { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true })); },
+      () => mouse(control.querySelector('[class*="indicator"],[class*="Indicator"],svg') || control, CLICK),
+    ];
+    for (const attempt of attempts) {
+      attempt();
+      for (let wait = 0; wait < 5; wait++) {
+        await pause(120);
+        const found = optionNodes().filter(node => !before.has(node));
+        if (found.length) return found;
+      }
     }
-    return found.length ? found : [...before].filter(visible);   // a menu that stayed open from the scan
+    // A menu that stayed open from the scan, but only if it sits next to this control.
+    const owner = el.parentElement?.parentElement || el.parentElement;
+    return [...before].filter(node => visible(node) && owner?.contains(node));
   }
   async function closeMenu(el, nodes = []) {
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     el.blur?.();
-    await pause(100);
-    if (nodes.some(visible)) { mouse(el, ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]); await pause(100); }   // toggles that ignore Escape
+    await pause(150);
+    if (nodes.some(visible)) {
+      await pause(250);
+      if (nodes.some(visible)) { mouse(el, CLICK); await pause(150); }   // toggles that ignore Escape
+    }
   }
   async function readOptions(el) {
     try {
@@ -154,6 +167,7 @@
       fields.set(id, { ...entry, elements });
       questions.push({ id, question: entry.question.slice(0, 1000), type: entry.type, options: entry.options, required: entry.required });
     };
+    const unopened = [];
     const seenGroups = new Set();
     for (const el of root.querySelectorAll('input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]')) {
       if (!el.matches("input, select, textarea")) {   // a div or button that opens a custom dropdown
@@ -200,7 +214,7 @@
       } else if (el.getAttribute("role") === "combobox") {
         const options = await readOptions(el);   // a short list becomes a real dropdown; long or search-as-you-type lists stay text
         if (options.length >= 1 && options.length <= 80) add({ question, type: "dropdown", options, required, custom: true }, [el]);
-        else add({ question, type: "text", options: [], required, combobox: true }, [el]);
+        else { if (!options.length) unopened.push(question.slice(0, 80)); add({ question, type: "text", options: [], required, combobox: true }, [el]); }
       } else {
         const kind = { email: "email", tel: "tel", url: "url", number: "number", date: "date", time: "time" }[type] || "text";
         add({ question, type: kind, options: [], required }, [el]);
@@ -211,7 +225,7 @@
     return {
       scan_id: current.scanId, url: location.href, title: document.title.slice(0, 200), fields: questions,
       page_text: clean(document.body.innerText).slice(0, 15000),
-      has_submit: submit, has_next: !submit && buttons(root, NEXT).length > 0, captcha: captcha()
+      has_submit: submit, has_next: !submit && buttons(root, NEXT).length > 0, captcha: captcha(), unopened
     };
   }
 
