@@ -111,6 +111,30 @@ class ProviderLayerTests(unittest.TestCase):
         self.assertIn(7.0, self.slept)
         self.assertEqual(llm.usage.rate_limited, 2)
 
+    def test_a_timeout_fails_once_instead_of_repeating_the_request(self):
+        class Slow(FakeClient):
+            async def post(self, url, headers=None, json=None):
+                FakeClient.seen.append(json)
+                raise httpx.ReadTimeout("slow")
+        with mock.patch("app.llm.httpx.AsyncClient", Slow):
+            with self.assertRaises(HTTPException) as caught:
+                self.call("slow")
+        self.assertEqual(caught.exception.status_code, 504)
+        self.assertEqual(len(FakeClient.seen), 1)
+
+    def test_reasoning_effort_is_sent_and_dropped_for_models_that_reject_it(self):
+        FakeClient.script = [(400, {}, {}), (200, {"x": 1}, {})]
+        self.assertEqual(self.call("effort", effort="low"), {"x": 1})
+        self.assertEqual(FakeClient.seen[0].get("reasoning_effort"), "low")
+        self.assertNotIn("reasoning_effort", FakeClient.seen[1])
+
+    def test_env_setting_overrides_the_call_default_effort(self):
+        patch = mock.patch.dict(os.environ, {"LLM_REASONING_EFFORT": "none"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.call("env", effort="low")
+        self.assertEqual(FakeClient.seen[0]["reasoning_effort"], "none")
+
     def test_tokens_are_counted_and_status_reports_settings(self):
         self.call("t")
         info = llm.status()

@@ -178,7 +178,7 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
             f"<page_text>\n{data.page_text or 'Not provided.'}\n</page_text>\n<past_answers>\n{past}\n</past_answers>\n<fields>\n{fields_json}\n</fields>"
         )
         try:
-            reply = await llm.chat_json(SYSTEM, prompt, timeout=40.0)
+            reply = await llm.chat_json(SYSTEM, prompt, timeout=60.0, effort="low")
             by_id = {str(item.get("id")): item for item in reply.get("answers", []) if isinstance(item, dict)}
             known = grounding.source_text(resume.text, profile)
             for field in pending:

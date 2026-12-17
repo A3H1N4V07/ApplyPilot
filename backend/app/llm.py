@@ -109,16 +109,17 @@ def _cache_key(model: str, system: str, user: str, effort: str) -> str:
     return hashlib.sha256("\x00".join([model, effort, system, user]).encode()).hexdigest()
 
 
-async def chat_json(system: str, user: str, timeout: float = 60.0, tier: str = "main", cache: bool = True) -> dict:
+async def chat_json(system: str, user: str, timeout: float = 60.0, tier: str = "main", cache: bool = True, effort: str = "") -> dict:
     """Send one prompt and return the parsed JSON object the model replies with.
 
     tier="fast" uses LLM_FAST_MODEL (when set) for simple steps. Identical prompts are served from a short cache.
+    effort is a default reasoning effort for this call ("low" keeps thinking models quick); LLM_REASONING_EFFORT overrides it.
     """
     base, key, main_model = config.llm_settings()
     if not config.llm_configured():
         raise HTTPException(503, "AI is not configured. Set LLM_API_KEY and LLM_MODEL on the backend.")
     model = config.llm_fast_model() if tier == "fast" else main_model
-    effort = os.environ.get("LLM_REASONING_EFFORT", "").strip()   # optional: "low" or "none" makes thinking models much faster
+    effort = os.environ.get("LLM_REASONING_EFFORT", "").strip() or effort   # "low" or "none" makes thinking models much faster
     ttl = config.llm_cache_seconds()
     ckey = _cache_key(model, system, user, effort)
     if cache and ttl > 0:
@@ -149,15 +150,18 @@ async def chat_json(system: str, user: str, timeout: float = 60.0, tier: str = "
                 response = await client.post(base + "/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=payload)
         except httpx.TimeoutException as exc:
             usage.errors += 1
-            if last:
-                usage.last_error = "timeout"
-                raise HTTPException(504, "The AI provider took too long to respond. Try again.") from exc
+            # Repeating an identical request that just timed out rarely helps and doubles the wait, so fail now.
+            usage.last_error = "timeout"
+            raise HTTPException(504, "The AI provider took too long to respond. Try again.") from exc
         except httpx.RequestError as exc:
             usage.errors += 1
             if last:
                 usage.last_error = "unreachable"
                 raise HTTPException(503, "Could not reach the AI provider. Check LLM_BASE_URL and your connection.") from exc
         else:
+            if response.status_code == 400 and "reasoning_effort" in payload:
+                payload.pop("reasoning_effort")   # this model does not take the setting: ask again without it
+                continue
             if response.status_code == 429:
                 usage.rate_limited += 1
             if response.status_code not in RETRY_STATUS or last:
