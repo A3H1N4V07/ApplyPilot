@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
 from app.auth import router as auth_router
+from app.routers.agents import router as agents_router
 from app.routers.answers import router as answers_router
 from app.routers.autofill import router as autofill_router
 from app.routers.email import router as email_router
@@ -41,5 +42,5 @@ def health():
     return {"status": "ok"}
 
 
-for router in (auth_router, resume_router, templates_router, email_router, answers_router, autofill_router, pageloop_router):
+for router in (auth_router, resume_router, templates_router, email_router, answers_router, autofill_router, pageloop_router, agents_router):
     app.include_router(router)
