@@ -7,7 +7,7 @@ import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
 
-type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean };
+type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean; unopened?: string[] };
 type Result = { status: string; message?: string; missing?: string[] };
 
 export default function JobApply() {
@@ -21,6 +21,7 @@ export default function JobApply() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = usePersisted<Result | null>("jobs:result", null);
+  const [aiError, setAiError] = usePersisted("jobs:aierror", "");
   const started = useRef(Date.now());
   const log = (step: string) => setActivity(old => [...old, `${step} · ${Math.round((Date.now() - started.current) / 1000)}s`]);
 
@@ -29,7 +30,8 @@ export default function JobApply() {
     log(`Found ${scanned.fields.length} fields on “${scanned.title || scanned.url}”`);
     if (!scanned.fields.length) throw Error("No form fields found. If the site shows an “Apply” button first, click it in the tab, then select Rescan page.");
     const plan = await api<{ answers: Planned[]; ai_error: string }>("/v1/autofill/plan", { method: "POST", json: { fields: scanned.fields, page_text: scanned.page_text } });
-    if (plan.ai_error) log(plan.ai_error);
+    if (plan.ai_error) { log(plan.ai_error); setAiError(plan.ai_error); } else setAiError("");
+    if (scanned.unopened?.length) log(`Could not read the choices for ${scanned.unopened.length} dropdown(s): ${scanned.unopened.join("; ")}. They are shown as text boxes.`);
     log(`Prepared answers: ${plan.answers.filter(a => a.status === "profile").length} from your profile, ${plan.answers.filter(a => a.status === "ai").length} AI drafts, ${plan.answers.filter(a => a.status === "needs_you").length} need you`);
     setValues(Object.fromEntries(plan.answers.map(a => [a.id, a.value])));
     setStatuses(Object.fromEntries(plan.answers.map(a => [a.id, a.status])));
@@ -50,6 +52,15 @@ export default function JobApply() {
     await readPage();
   });
   const rescan = () => run(readPage);
+  /* Re-runs only the AI step on the page already scanned, keeping anything you have typed. */
+  const askAgain = () => run(async () => {
+    if (!scan) return;
+    const plan = await api<{ answers: Planned[]; ai_error: string }>("/v1/autofill/plan", { method: "POST", json: { fields: scan.fields, page_text: scan.page_text } });
+    setAiError(plan.ai_error);
+    log(plan.ai_error || "Asked the AI again");
+    setValues(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => isEmpty(old[a.id]) && !isEmpty(a.value)).map(a => [a.id, a.value])) }));
+    setStatuses(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => !isEmpty(a.value)).map(a => [a.id, a.status])) }));
+  });
 
   const missing = scan ? scan.fields.filter(f => f.required && f.type !== "manual" && isEmpty(values[f.id])) : [];
   const fillAndContinue = () => run(async () => {
@@ -86,6 +97,7 @@ export default function JobApply() {
     </section>
     {scan && <section className="review">
       <h2>Review answers</h2>
+      {aiError && <p className="notice">{aiError} <button className="secondary" disabled={busy} onClick={() => void askAgain()}>Ask the AI again</button></p>}
       <p>Check the AI drafts and fill anything marked “Needs your answer”. Nothing is entered on the site until you continue.</p>
       {scan.fields.map(field => <FieldEditor key={field.id} field={field} value={values[field.id]} status={statuses[field.id]} hasResume={!!resume?.has_resume}
         onChange={value => setValues(old => ({ ...old, [field.id]: value }))} />)}
