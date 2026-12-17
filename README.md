@@ -135,6 +135,18 @@ Users sign in with Google on the hosted site; each account's résumé, templates
 
 Free-tier notes: Render's free service sleeps after 15 minutes idle, so the first request takes about a minute. Gemini's free tier has rate limits. Vercel Hobby is for personal, non-commercial use.
 
+## Review before anything is sent
+
+Each agent works through to one review screen, and nothing is submitted or sent until you click the final button: the form is filled first (Job, Google Forms), or the email is written first (Email), then you review and press Submit or Send once.
+
+On that screen every AI answer shows how far to trust it:
+- The AI must quote the résumé line that supports its answer. The server checks that the quote really appears in your résumé (plain text matching, no extra AI call). A quote that is not there does not count.
+- **Backed by your résumé** means a verified quote and a confident model. **Partly backed** means a verified quote. **Check this one** means no verified quote, so the answer may be a guess. Open "Why this answer" to see the quote.
+- Facts from your profile (name, email, phone, education) are marked as such and never come from the AI.
+- The Answer assistant shows the same chip and quotes, and lists any `[placeholders]` you still have to fill in.
+
+Sensitive questions (salary, visa, gender, disability and similar) are never answered by the AI. They appear on the review screen for you to answer. A verified quote shows the answer is *supported by* your résumé; it does not prove the answer is right for the question, so read the answers.
+
 ## The page loop
 
 The fast path in the extension fills fields it understands (plain inputs, native selects, common dropdown libraries). When it cannot confirm a field, for example a menu whose choices it cannot read, the app runs a short loop on that one field:
