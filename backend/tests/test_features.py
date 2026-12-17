@@ -40,10 +40,18 @@ class AuthTests(unittest.TestCase):
         updated = client.put("/v1/auth/me", json={"name": "Maya Rao", "email": "maya@example.com"}).json()
         self.assertEqual(updated, {"name": "Maya Rao", "email": "maya@example.com", "editable_email": True})
 
+    def test_ai_status_shows_settings_and_counters_but_no_key(self):
+        client = signed_in_client()
+        with mock.patch.dict(os.environ, {"LLM_API_KEY": "secret-key-123", "LLM_MODEL": "m1", "LLM_FAST_MODEL": "m0"}):
+            body = client.get("/v1/auth/ai-status").json()
+        self.assertEqual((body["model"], body["fast_model"]), ("m1", "m0"))
+        self.assertIn("calls", body["usage"])
+        self.assertNotIn("secret-key-123", json.dumps(body))
+
     def test_private_routes_need_a_session(self):
         fresh_workspace()
         client = TestClient(app, headers={"Origin": ORIGIN})
-        for path in ("/v1/auth/me", "/v1/resume", "/v1/templates", "/v1/email/gmail"):
+        for path in ("/v1/auth/me", "/v1/auth/ai-status", "/v1/resume", "/v1/templates", "/v1/email/gmail"):
             self.assertEqual(client.get(path).status_code, 401, path)
         client.headers["Authorization"] = "Bearer forged.token"
         self.assertEqual(client.get("/v1/auth/me").status_code, 401)

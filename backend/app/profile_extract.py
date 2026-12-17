@@ -64,7 +64,7 @@ async def build_profile(text: str) -> dict:
     if not config.llm_configured():
         return profile
     try:
-        extracted = await llm.chat_json(SYSTEM, f"<resume>\n{text}\n</resume>")
+        extracted = await llm.chat_json(SYSTEM, f"<resume>\n{text}\n</resume>", tier="fast")
     except HTTPException as exc:
         log.warning("Profile extraction skipped: %s", exc.detail)
         return profile

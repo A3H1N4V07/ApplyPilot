@@ -111,6 +111,32 @@ def llm_settings() -> tuple[str, str, str]:
     return base.rstrip("/"), env("LLM_API_KEY"), env("LLM_MODEL")
 
 
+def _number(name: str, default: float) -> float:
+    try:
+        return float(env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def llm_fast_model() -> str:
+    """Optional cheaper model for simple steps (extraction, classification); falls back to LLM_MODEL."""
+    return env("LLM_FAST_MODEL") or env("LLM_MODEL")
+
+
+def llm_rpm() -> int:
+    """Calls per minute the provider allows (0 turns client-side spacing off). Free Gemini tiers are around 10."""
+    return int(_number("LLM_RPM", 10))
+
+
+def llm_max_wait() -> float:
+    """Longest a request may queue for a free rate-limit slot before it fails with a clear message."""
+    return _number("LLM_MAX_WAIT", 30.0)
+
+
+def llm_cache_seconds() -> int:
+    return int(_number("LLM_CACHE_SECONDS", 1800))
+
+
 def llm_configured() -> bool:
     base, key, model = llm_settings()
     return bool(base.startswith("https://") and key and model)

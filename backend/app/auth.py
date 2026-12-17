@@ -72,6 +72,13 @@ def auth_config():
     }
 
 
+@router.get("/ai-status")
+def ai_status(user: User = Depends(current_user)):
+    """The AI provider settings in effect and this server's call counters since it started (no secrets)."""
+    from app import llm
+    return llm.status()
+
+
 def _loopback(request: Request) -> bool:
     return request.client is not None and request.client.host in {"127.0.0.1", "::1", "localhost", "testclient"}
 

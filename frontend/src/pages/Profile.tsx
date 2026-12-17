@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, message, User } from "../api";
+
+type AiStatus = {
+  configured: boolean; model: string; fast_model: string; rpm: number; cache_seconds: number;
+  usage: { calls: number; cache_hits: number; retries: number; rate_limited: number; errors: number; prompt_tokens: number; completion_tokens: number; queued_seconds: number; last_error: string };
+};
 import { AccountPage } from "../components/PageHeader";
 import { useSignedIn } from "../context";
 import { useExtensionInstalled } from "../extension";
@@ -11,6 +16,9 @@ export default function Profile() {
   const [form, setForm] = useState({ name: user.name, email: user.email });
   const [note, setNote] = useState("");
   useEffect(() => { setForm({ name: user.name, email: user.email }); }, [user]);
+  const [ai, setAi] = useState<AiStatus | null>(null);
+  const loadAi = useCallback(() => { api<AiStatus>("/v1/auth/ai-status").then(setAi).catch(() => setAi(null)); }, []);
+  useEffect(() => { loadAi(); }, [loadAi]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setNote("");
@@ -41,5 +49,14 @@ export default function Profile() {
         {item(config.gmail_configured, "Gmail sending", config.gmail_configured ? "Available. Connect it on the Email page." : "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on the backend")}
       </div>
     </section>
+    {ai?.configured && <section>
+      <h2>AI usage</h2>
+      <p className="hint">Model <strong>{ai.model}</strong>{ai.fast_model !== ai.model && <> (simple steps: <strong>{ai.fast_model}</strong>)</>}. Calls are spaced to {ai.rpm || "no"} per minute and repeated prompts are cached for {Math.round(ai.cache_seconds / 60)} minutes, so the free tier stretches further. Counts since the backend started.</p>
+      <div className="readiness">
+        {item(true, `${ai.usage.calls} AI calls`, `${ai.usage.prompt_tokens + ai.usage.completion_tokens} tokens · ${ai.usage.cache_hits} answered from cache`)}
+        {item(ai.usage.rate_limited === 0, `${ai.usage.rate_limited} rate-limit hits`, ai.usage.rate_limited ? "The provider said slow down. Lower LLM_RPM or use a model with more free quota." : `${ai.usage.retries} retries · ${ai.usage.queued_seconds}s spent waiting for a free slot`)}
+      </div>
+      <p><button type="button" className="secondary" onClick={loadAi}>Refresh</button></p>
+    </section>}
   </AccountPage>;
 }
