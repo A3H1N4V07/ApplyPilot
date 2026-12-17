@@ -3,7 +3,7 @@ import { usePersisted } from "../persist";
 import { api, Field, message, Planned } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
-import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
+import FieldEditor, { isEmpty, Meta, ReviewSummary, Value } from "../components/FieldEditor";
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
 import { LOOP_FIELDS, runPageLoop } from "../pageLoop";
@@ -17,6 +17,7 @@ export default function JobApply() {
   const [scan, setScan] = usePersisted<Scan | null>("jobs:scan", null);
   const [values, setValues] = usePersisted<Record<string, Value>>("jobs:values", {});
   const [statuses, setStatuses] = usePersisted<Record<string, string>>("jobs:statuses", {});
+  const [metas, setMetas] = usePersisted<Record<string, Meta>>("jobs:metas", {});
   const [stopBeforeSubmit, setStopBeforeSubmit] = usePersisted("jobs:stop", false);
   const [activity, setActivity] = usePersisted<string[]>("jobs:activity", []);
   const [busy, setBusy] = useState(false);
@@ -36,6 +37,7 @@ export default function JobApply() {
     log(`Prepared answers: ${plan.answers.filter(a => a.status === "profile").length} from your profile, ${plan.answers.filter(a => a.status === "ai").length} AI drafts, ${plan.answers.filter(a => a.status === "needs_you").length} need you`);
     setValues(Object.fromEntries(plan.answers.map(a => [a.id, a.value])));
     setStatuses(Object.fromEntries(plan.answers.map(a => [a.id, a.status])));
+    setMetas(Object.fromEntries(plan.answers.map(a => [a.id, { confidence: a.confidence, source: a.source }])));
     setScan(scanned);
     if (scanned.captcha) log("This page shows a CAPTCHA. You will need to complete it in the tab.");
   }
@@ -61,6 +63,7 @@ export default function JobApply() {
     log(plan.ai_error || "Asked the AI again");
     setValues(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => isEmpty(old[a.id]) && !isEmpty(a.value)).map(a => [a.id, a.value])) }));
     setStatuses(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => !isEmpty(a.value)).map(a => [a.id, a.status])) }));
+    setMetas(old => ({ ...old, ...Object.fromEntries(plan.answers.filter(a => !isEmpty(a.value)).map(a => [a.id, { confidence: a.confidence, source: a.source }])) }));
   });
 
   const missing = scan ? scan.fields.filter(f => f.required && f.type !== "manual" && isEmpty(values[f.id])) : [];
@@ -109,7 +112,8 @@ export default function JobApply() {
       <h2>Review answers</h2>
       {aiError && <p className="notice">{aiError} <button className="secondary" disabled={busy} onClick={() => void askAgain()}>Ask the AI again</button></p>}
       <p>Check the AI drafts and fill anything marked “Needs your answer”. Nothing is entered on the site until you continue.</p>
-      {scan.fields.map(field => <FieldEditor key={field.id} field={field} value={values[field.id]} status={statuses[field.id]} hasResume={!!resume?.has_resume}
+      <ReviewSummary statuses={statuses} metas={metas} />
+      {scan.fields.map(field => <FieldEditor key={field.id} field={field} value={values[field.id]} status={statuses[field.id]} meta={metas[field.id]} hasResume={!!resume?.has_resume}
         onChange={value => setValues(old => ({ ...old, [field.id]: value }))} />)}
       {scan.has_submit && <label className="inline"><input type="checkbox" checked={stopBeforeSubmit} onChange={e => setStopBeforeSubmit(e.target.checked)} /> Fill only: I will check the tab and submit myself</label>}
       {missing.length > 0 && <p className="notice">Required fields still empty: {missing.map(f => f.question).join("; ")}</p>}

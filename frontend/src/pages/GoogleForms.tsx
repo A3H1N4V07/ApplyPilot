@@ -3,7 +3,7 @@ import { usePersisted } from "../persist";
 import { api, Field, message, Planned } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
-import FieldEditor, { isEmpty, Value } from "../components/FieldEditor";
+import FieldEditor, { isEmpty, Meta, ReviewSummary, Value } from "../components/FieldEditor";
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
 
@@ -41,6 +41,7 @@ export default function GoogleForms() {
   const [sections, setSections] = usePersisted<Section[]>("forms:sections", []);
   const [values, setValues] = usePersisted<Record<string, Value>>("forms:values", {});
   const [statuses, setStatuses] = usePersisted<Record<string, string>>("forms:statuses", {});
+  const [metas, setMetas] = usePersisted<Record<string, Meta>>("forms:metas", {});
   const [manualDone, setManualDone] = usePersisted("forms:manual", false);
   const started = useRef(Date.now());
   const log = (step: string) => setActivity(old => [...old, `${step} · ${Math.round((Date.now() - started.current) / 1000)}s`]);
@@ -67,6 +68,7 @@ export default function GoogleForms() {
       const planned = Object.fromEntries(plan.answers.map(a => [a.id, a.value]));
       setValues(old => ({ ...old, ...planned }));
       setStatuses(old => ({ ...old, ...Object.fromEntries(plan.answers.map(a => [a.id, a.status])) }));
+      setMetas(old => ({ ...old, ...Object.fromEntries(plan.answers.map(a => [a.id, { confidence: a.confidence, source: a.source }])) }));
       const done = await extension("fill", { scan_token: section.scan_token, answers: answersFor(section.questions, planned).filter(a => !section.questions.find(q => q.id === a.id)?.declaration), attachment: await attachmentFor(section.questions) });
       filled(done);
       const next = await extension("advance");
@@ -86,7 +88,7 @@ export default function GoogleForms() {
     try { await task(); } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
   const start = () => run(async () => {
-    started.current = Date.now(); setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({});
+    started.current = Date.now(); setActivity([]); setSections([]); setStuck(null); setValues({}); setStatuses({}); setMetas({});
     const ping = await extension("ping");
     if ((ping.protocol || 0) < 6) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.2.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     const opened = await extension("open", { url: withAccount(url.trim()) });
@@ -119,7 +121,7 @@ export default function GoogleForms() {
     if (submitted.status === "submitted") setSections([]);
   });
 
-  const editor = (q: Question) => <FieldEditor key={q.id} field={q} value={values[q.id]} status={statuses[q.id]} hasResume={!!resume?.has_resume}
+  const editor = (q: Question) => <FieldEditor key={q.id} field={q} value={values[q.id]} status={statuses[q.id]} meta={metas[q.id]} hasResume={!!resume?.has_resume}
     onChange={value => setValues(old => ({ ...old, [q.id]: value }))} />;
 
   return <AgentPage id="forms" description="Paste a Google Form link. The agent walks every section in your own browser session, fills answers from your résumé, and submits after one review.">
@@ -145,6 +147,7 @@ export default function GoogleForms() {
     {sections.length > 0 && <section className="review">
       <h2>Review and submit</h2>
       <p>These are the values now in the form. Edit anything, then submit once.</p>
+      <ReviewSummary statuses={statuses} metas={metas} />
       {sections.map(s => <div key={s.section_index}><h3>Section {s.section_index + 1}</h3>{s.questions.map(editor)}</div>)}
       {all.some(q => q.manual && q.required) && <label className="inline"><input type="checkbox" checked={manualDone} onChange={e => setManualDone(e.target.checked)} /> I completed the manual fields in the form tab</label>}
       {unresolved.length > 0 && <p className="notice">Still required: {unresolved.map(q => q.question).join("; ")}</p>}

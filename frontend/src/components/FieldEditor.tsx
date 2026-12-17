@@ -6,11 +6,24 @@ const STATUS: Record<string, string> = {
   needs_you: "Needs your answer", manual: "Do this in the form tab", confirm: "Confirm yourself",
 };
 
+export type Meta = { confidence?: string; source?: string };
+const CONFIDENCE: Record<string, string> = { high: "Backed by your résumé", medium: "Partly backed", low: "Check this one" };
+
+/* One line above the review list: how many answers deserve a careful look before you submit. */
+export function ReviewSummary({ statuses, metas }: { statuses: Record<string, string>; metas: Record<string, Meta> }) {
+  const ai = Object.keys(statuses).filter(id => statuses[id] === "ai");
+  const low = ai.filter(id => metas[id]?.confidence === "low").length;
+  if (!ai.length) return null;
+  return <p className={low ? "notice" : "hint"} role="status">
+    {ai.length} AI answer{ai.length === 1 ? "" : "s"}: {ai.length - low} backed by a quote from your résumé{low ? `, ${low} without one (marked “Check this one”)` : ""}. Facts from your profile are not listed here.
+  </p>;
+}
+
 export const isEmpty = (value: Value | undefined) => value === undefined || (Array.isArray(value) ? !value.length : !String(value).trim());
 
 /* One editable row on the review screen. */
-export default function FieldEditor({ field, value, status, onChange, hasResume }: {
-  field: Field; value: Value | undefined; status?: string; onChange: (value: Value) => void; hasResume: boolean;
+export default function FieldEditor({ field, value, status, meta, onChange, hasResume }: {
+  field: Field; value: Value | undefined; status?: string; meta?: Meta; onChange: (value: Value) => void; hasResume: boolean;
 }) {
   const id = "field-" + field.id;
   const text = typeof value === "string" ? value : "";
@@ -25,7 +38,9 @@ export default function FieldEditor({ field, value, status, onChange, hasResume 
   else input = <input id={id} type={["date", "time", "email", "tel", "url", "number"].includes(field.type) ? field.type : "text"} value={text} onChange={e => onChange(e.target.value)} />;
   const missing = field.required && isEmpty(value) && field.type !== "manual";
   return <div className={"field-row" + (missing ? " missing" : "")}>
-    <label htmlFor={id}>{field.question}{field.required ? " *" : ""} {status && <span className={"chip " + status}>{STATUS[status] || status}</span>}</label>
+    <label htmlFor={id}>{field.question}{field.required ? " *" : ""} {status && <span className={"chip " + status}>{STATUS[status] || status}</span>}
+      {status === "ai" && meta?.confidence && <span className={"chip conf-" + meta.confidence}>{CONFIDENCE[meta.confidence] || meta.confidence}</span>}</label>
     {input}
+    {meta?.source && <details className="source"><summary>Why this answer</summary><p>{status === "ai" ? "From your résumé: " : "Source: "}<q>{meta.source}</q></p></details>}
   </div>;
 }

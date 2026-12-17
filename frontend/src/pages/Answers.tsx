@@ -4,7 +4,8 @@ import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
 import ResumeCard from "../components/ResumeCard";
 
-type Answer = { question: string; answer: string };
+type Answer = { question: string; answer: string; sources?: string[]; placeholders?: string[]; confidence?: string };
+const CONFIDENCE: Record<string, string> = { high: "Backed by your résumé", medium: "Partly backed", low: "Check this one" };
 
 export default function Answers() {
   const { resume } = useApp();
@@ -48,6 +49,9 @@ export default function Answers() {
     {answers.map((item, index) => <section key={index}>
       <h3>{item.question}</h3>
       <p className="answer">{item.answer || <em>No answer returned. Try again.</em>}</p>
+      {item.answer && <p className="hint"><span className={"chip conf-" + (item.confidence || "low")}>{CONFIDENCE[item.confidence || "low"]}</span>
+        {item.placeholders?.length ? <> Fill in before sending: {item.placeholders.join(", ")}</> : null}</p>}
+      {!!item.sources?.length && <details className="source"><summary>Why this answer</summary><ul>{item.sources.map(q => <li key={q}><q>{q}</q></li>)}</ul></details>}
       {item.answer && <button className="secondary" onClick={() => void copy(index)}>{copied === index ? "Copied" : "Copy"}</button>}
     </section>)}
   </AgentPage>;
