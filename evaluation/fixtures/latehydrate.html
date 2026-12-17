@@ -1,0 +1,20 @@
+<!doctype html><html><head><title>ML Engineer - Contoso</title><style>.rs{position:relative}.menu{border:1px solid #888}</style></head><body>
+<h1>ML Engineer</h1><p>Same comboboxes, but their scripts only start working 3 seconds after load (a slow or late-hydrating page).</p>
+<form onsubmit="event.preventDefault(); document.body.innerHTML='<h1>Application received</h1>'">
+  <label for="fn">First Name *</label><input id="fn" required>
+  <label for="ln">Last Name *</label><input id="ln" required>
+  <label for="em">Email *</label><input id="em" type="email" required>
+  <div class="upload"><div class="lbl">Resume/CV *</div><label for="cv" class="btn">Attach</label><input id="cv" type="file" style="display:none"></div>
+  <label for="country">Country *</label><div class="rs"><input id="country" role="combobox" aria-expanded="false" autocomplete="off"><div id="country-v"></div><div id="country-m" class="menu" hidden></div></div>
+  <label for="auth">Are you legally authorized to work in this country? *</label><div class="rs"><input id="auth" role="combobox" aria-expanded="false" autocomplete="off"><div id="auth-v"></div><div id="auth-m" class="menu" hidden></div></div>
+  <label for="src">How did you hear about this job?</label><div class="rs"><input id="src" role="combobox" aria-expanded="false" autocomplete="off"><div id="src-v"></div><div id="src-m" class="menu" hidden></div></div>
+  <label for="gh">GitHub URL</label><input id="gh" type="url">
+  <button type="submit">Submit</button>
+</form><script>
+function combo(id, labels){const i=document.getElementById(id),m=document.getElementById(id+'-m'),v=document.getElementById(id+'-v');
+ for(const l of labels){const o=document.createElement('div');o.setAttribute('role','option');o.textContent=l;o.onclick=()=>{v.textContent=l;i.value='';m.hidden=true};m.append(o)}
+ i.addEventListener('mousedown',()=>{m.hidden=false});i.addEventListener('keydown',e=>{if(e.key==='Escape')m.hidden=true})}
+setTimeout(()=>{combo('country',['India','United States','Canada','United Kingdom','Germany','Singapore','Australia']);
+combo('auth',['Yes','No']);
+combo('src',['LinkedIn','Company website','Referral','Job board','Other']);},3000);
+</script></body></html>

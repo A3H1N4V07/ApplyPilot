@@ -166,8 +166,25 @@
     return [...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="turnstile"],.g-recaptcha,.h-captcha,.cf-turnstile')].some(visible);
   }
 
+  /* Menus that will not open usually mean the page's scripts are still starting. Wait and retry a few times, then stop
+     trying (about 6 s at most) so a page that never responds does not cost 2 s per field. The page loop handles the rest. */
+  async function comboReader() {
+    let alive = false, waits = 0;
+    return async el => {
+      if (!alive && waits >= 3) return [];
+      let options = await readOptions(el);
+      while (!options.length && !alive && waits < 3) {
+        await pause(1000 * ++waits);
+        options = await readOptions(el);
+      }
+      if (options.length) alive = true;
+      return options;
+    };
+  }
+
   async function scan() {
     const root = formRoot();
+    const readCombo = await comboReader();
     const fields = new Map();
     const questions = [];
     let index = 0;
@@ -184,7 +201,7 @@
         if (done || el.disabled || el.getAttribute("aria-disabled") === "true" || !visible(el) || el.querySelector('input[role="combobox"]')) continue;
         const question = stripMark(labelFor(el));
         if (!question || question.length > 300) continue;
-        const options = await readOptions(el);
+        const options = await readCombo(el);
         if (options.length >= 1) add({ question, type: "dropdown", options, required: el.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelFor(el)), custom: true }, [el]);
         continue;
       }
@@ -221,7 +238,7 @@
       } else if (type === "file") {
         add({ question, type: "file", options: [], required }, [el]);
       } else if (el.getAttribute("role") === "combobox") {
-        const options = await readOptions(el);   // a short list becomes a real dropdown; long or search-as-you-type lists stay text
+        const options = await readCombo(el);   // a short list becomes a real dropdown; long or search-as-you-type lists stay text
         if (options.length >= 1 && options.length <= 80) add({ question, type: "dropdown", options, required, custom: true }, [el]);
         else { if (!options.length) unopened.push(question.slice(0, 80)); add({ question, type: "text", options: [], required, combobox: true }, [el]); }
       } else {

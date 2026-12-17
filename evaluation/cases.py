@@ -42,6 +42,20 @@ CASES = [
         }}],
     },
     {
+        "name": "latehydrate",
+        "page": "latehydrate.html",
+        "steps": [{"fields": {
+            "First Name": {"value": "Maya"},
+            "Last Name": {"value": "Rao"},
+            "Email": {"value": "maya@example.com", "type": "email"},
+            "Resume/CV": {"value": "__resume__", "type": "file"},
+            "Country": {"value": "India", "type": "dropdown", "options": ["India", "United States", "Canada", "United Kingdom", "Germany", "Singapore", "Australia"]},
+            "Are you legally authorized to work in this country?": {"value": "Yes", "type": "dropdown", "options": ["Yes", "No"]},
+            "How did you hear about this job?": {"value": "LinkedIn", "type": "dropdown", "options": ["LinkedIn", "Company website", "Referral", "Job board", "Other"]},
+            "GitHub URL": {"value": "https://github.com/maya"},
+        }}],
+    },
+    {
         "name": "listbox",
         "page": "listbox.html",
         "steps": [{"fields": {
