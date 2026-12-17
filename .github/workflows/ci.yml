@@ -31,6 +31,10 @@ jobs:
       - name: Tests (SQLite)
         run: python -m unittest discover -s tests -v
         working-directory: backend
+      - name: Evaluation (answer-memory retrieval, keywords)
+        run: python evaluation/rag_eval.py
+        env:
+          PYTHONPATH: backend
       - name: Tests (PostgreSQL)
         run: python -m unittest discover -s tests
         working-directory: backend

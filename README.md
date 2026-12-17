@@ -75,6 +75,8 @@ Every AI call goes through one provider layer (`backend/app/llm.py`) that keeps 
 | `LLM_CACHE_SECONDS` | `1800` | Identical prompts are answered from memory, so re-scans and "Ask the AI again" cost nothing. `0` turns it off. |
 | `LLM_FAST_MODEL` | same as `LLM_MODEL` | A cheaper model used for simple steps such as reading your résumé. |
 | `LLM_REASONING_EFFORT` | unset | `low` makes "thinking" models much faster. |
+| `EMBED_MODEL` | unset | An embedding model from your provider, for searching answer memory by meaning (see below). Unset means keyword search only. |
+| `MEMORY_MIN_SIMILARITY` | `0.7` | How similar (0 to 1) a saved answer must be before it is offered. Depends on the embedding model, so tune it with `rag_eval.py --embed`. |
 
 The Profile page shows calls, tokens, cache hits and rate-limit hits since the backend started.
 
@@ -134,6 +136,27 @@ Set `TEST_DATABASE_URL=postgresql://...` to run the backend tests against Postgr
 Users sign in with Google on the hosted site; each account's résumé, templates and Gmail connection are separate.
 
 Free-tier notes: Render's free service sleeps after 15 minutes idle, so the first request takes about a minute. Gemini's free tier has rate limits. Vercel Hobby is for personal, non-commercial use.
+
+## Answer memory (RAG)
+
+Retrieval is used in exactly one place, on purpose. Your résumé is one page, so it goes into every prompt whole; searching it would only risk missing something. What does grow without limit is **the answers you have approved before**: after a few dozen applications there are hundreds, each worded a little differently ("Why do you want to join us?", "What motivates you to apply here?"). So that is what gets searched.
+
+- **Saving:** "Remember this answer" in the Answer assistant, or the "Remember my written answers" box that is ticked by default on the Job and Forms review screens. Only real prose is saved: no contact details or links, nothing under about five words, and nothing with an unfinished `[placeholder]`. Everything is stored in your own database and can be deleted on the **Answer memory** page.
+- **Retrieval:** a new written question is compared with your saved questions. Keyword ranking (BM25, with light stemming) is fused with embedding similarity by reciprocal rank fusion. A saved answer is only offered when it clears a threshold, so an unrelated question gets nothing rather than a wrong answer. Without `EMBED_MODEL` it uses keywords alone.
+- **Use:** the best matches go into the prompt as data, with the rule that the résumé stays the source of truth. The review screen says when an earlier answer was offered. The résumé-quote check still applies, so a claim that only exists in an old answer is rated "Check this one".
+- **Embedding model:** set `EMBED_MODEL` to an embedding model your provider offers (list them in Google AI Studio, as you did for `LLM_MODEL`). It is called through the provider's OpenAI-compatible `/embeddings` endpoint, one batched call per lookup, and shares the `LLM_RPM` budget.
+- **Scale:** vectors are stored with each answer and compared in Python, capped at 300 answers per user. That is plenty for one person's applications; a vector index (pgvector on Neon) would be the step beyond it.
+
+Measured with `python evaluation/rag_eval.py` (20 saved questions, 24 new ones):
+
+| Kind of new question | Keywords only: right answer first | In top 3 |
+|---|---|---|
+| Identical wording (3) | 100% | 100% |
+| Lightly reworded (7) | 86% | 86% |
+| Paraphrase with almost no shared words (10) | 0% | 0% |
+| Unanswerable (4): wrong answers offered | 0% | |
+
+The paraphrase row is the point of embeddings, and **I have not measured it yet**: it needs your embedding key. Run `python evaluation/rag_eval.py --embed` to fill in the meaning-only and hybrid rows for your model, and use them to set `MEMORY_MIN_SIMILARITY`.
 
 ## The agents
 
@@ -217,7 +240,7 @@ CI runs it on every push. When a real site misbehaves, save its form as a new pa
 backend/    FastAPI app (app/), tests (tests/), requirements.txt
 frontend/   React app (src/pages/ holds one page per agent)
 extension/  Browser extension + Playwright tests
-evaluation/ Saved application pages, gold answers and the scoring script
+evaluation/ Saved application pages, gold answers and the scoring scripts (forms and memory retrieval)
 scripts/    setup.py and dev.py
 render.yaml Render blueprint for the backend
 ```

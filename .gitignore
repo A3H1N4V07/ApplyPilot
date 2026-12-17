@@ -10,3 +10,4 @@ __pycache__/
 *.sqlite3-*
 .data/
 evaluation/results.json
+evaluation/rag_results.json
