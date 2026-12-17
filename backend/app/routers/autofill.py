@@ -101,6 +101,10 @@ SYSTEM = (
     "Write free-text answers in the first person, concise and specific. For dropdown, radio and scale fields return "
     "exactly one of the listed options. For checkbox fields return a list of listed options. If the right value is a "
     "personal choice or fact the résumé does not contain, return an empty string. "
+    "Answer these from the résumé instead of leaving them empty: time zone or region (derive it from the candidate's "
+    "location), yes/no questions about where the candidate is based or whether they live in a listed place (answer "
+    "truthfully from their location), and \"how did you hear about this job\" (choose a neutral listed source such as "
+    "a job board, LinkedIn, the company website or Other). "
     'Return JSON: {"answers": [{"id": "...", "value": ...}]}.'
 )
 
@@ -112,7 +116,7 @@ def _clean(field: Field_, value) -> str | list[str]:
         return [allowed[str(v).casefold()] for v in values if str(v).casefold() in allowed]
     value = "" if value is None else str(value).strip()
     if field.type in CHOICE_TYPES:
-        return next((option for option in field.options if option.casefold() == value.casefold()), "")
+        return _match_option(field, value) if value else ""
     return value[:4000]
 
 
@@ -131,6 +135,7 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
 
     results: dict[str, dict] = {}
     pending: list[Field_] = []
+    generic_file_used = False
     for field in data.fields:
         entry = {"id": field.id, "question": field.question, "type": field.type, "value": "", "status": "needs_you"}
         if field.type == "manual":
@@ -138,8 +143,10 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
         elif field.type == "declaration":
             entry["status"] = "confirm"
         elif field.type == "file":
-            if RESUME_FILE.search(field.question):
+            generic = re.fullmatch(r"\s*(attach|upload|choose files?|browse|select files?|file upload|add file)\s*", field.question, re.I)
+            if RESUME_FILE.search(field.question) or (generic and not generic_file_used):
                 entry.update(value="__resume__", status="resume")
+                generic_file_used = generic_file_used or bool(generic)
         elif SENSITIVE.search(field.question):
             pass  # the candidate answers these personally
         else:

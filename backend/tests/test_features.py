@@ -282,6 +282,20 @@ class AiTests(unittest.TestCase):
         sent_ids = [field["id"] for field in json.loads(call.call_args.args[1].split("<fields>\n")[1].split("\n</fields>")[0])]
         self.assertEqual(sent_ids, ["f6", "f7", "f10"])  # only fields with no profile fact
 
+    def test_autofill_generic_upload_label_is_the_resume_and_options_match_loosely(self):
+        fields = [
+            {"id": "u1", "question": "Attach", "type": "file"},
+            {"id": "u2", "question": "Attach", "type": "file"},   # a second generic upload (cover letter) is left alone
+            {"id": "z", "question": "Time zone you work in", "type": "dropdown", "options": ["(GMT-05:00) Eastern", "(GMT+05:30) India Standard Time"]},
+        ]
+        reply = {"answers": [{"id": "z", "value": "India Standard Time"}]}
+        with mock.patch("app.llm.chat_json", return_value=reply):
+            result = self.client.post("/v1/autofill/plan", json={"fields": fields}).json()
+        values = {a["id"]: (a["value"], a["status"]) for a in result["answers"]}
+        self.assertEqual(values["u1"], ("__resume__", "resume"))
+        self.assertEqual(values["u2"], ("", "needs_you"))
+        self.assertEqual(values["z"], ("(GMT+05:30) India Standard Time", "ai"))
+
     def test_autofill_without_ai_still_fills_facts(self):
         with mock.patch.dict(os.environ, {"LLM_API_KEY": ""}):
             result = self.client.post("/v1/autofill/plan", json={"fields": [
