@@ -24,7 +24,7 @@ class FakeClient:
         return False
 
     async def post(self, url, headers=None, json=None):
-        FakeClient.seen.append(json)
+        FakeClient.seen.append(dict(json))   # a copy: the caller may change its payload afterwards
         item = FakeClient.script.pop(0) if FakeClient.script else (200, {"x": 1}, {})
         status, body, headers = item
         content = {"choices": [{"message": {"content": __import__("json").dumps(body)}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
