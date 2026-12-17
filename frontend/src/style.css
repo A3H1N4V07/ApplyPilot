@@ -251,3 +251,5 @@ details { margin: 14px 0; } summary { cursor: pointer; color: var(--mint); font-
 .ask-answer { margin-top: 12px; } .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .memory-item, .memory-hit { border-top: 1px solid #2a3a33; padding: 8px 0; } .memory-item h3, .memory-hit strong { font-size: 0.95rem; }
+
+.notice-box { border: 1px solid #4a4a2a; background: #1d1f14; border-radius: 12px; padding: 4px 16px 8px; margin: 12px 0; } code { background: #121a17; padding: 1px 6px; border-radius: 6px; }

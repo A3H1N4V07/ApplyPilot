@@ -9,6 +9,7 @@ type AiStatus = {
 import { AccountPage } from "../components/PageHeader";
 import { useSignedIn } from "../context";
 import { useExtensionInstalled } from "../extension";
+import McpConnect from "../components/McpConnect";
 
 export default function Profile() {
   const { user, setUser, config, resume } = useSignedIn();
@@ -59,5 +60,6 @@ export default function Profile() {
       </div>
       <p><button type="button" className="secondary" onClick={loadAi}>Refresh</button></p>
     </section>}
+    <McpConnect />
   </AccountPage>;
 }
