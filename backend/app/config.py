@@ -137,6 +137,21 @@ def llm_cache_seconds() -> int:
     return int(_number("LLM_CACHE_SECONDS", 1800))
 
 
+def embed_model() -> str:
+    """Embedding model for answer memory. Empty means keyword search only."""
+    return env("EMBED_MODEL")
+
+
+def embed_configured() -> bool:
+    base, key, _ = llm_settings()
+    return bool(base.startswith("https://") and key and embed_model())
+
+
+def memory_min_similarity() -> float:
+    """Cosine similarity a stored answer needs before it is offered. Depends on the embedding model."""
+    return _number("MEMORY_MIN_SIMILARITY", 0.7)
+
+
 def llm_configured() -> bool:
     base, key, model = llm_settings()
     return bool(base.startswith("https://") and key and model)

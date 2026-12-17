@@ -11,6 +11,7 @@ from app.routers.agents import router as agents_router
 from app.routers.answers import router as answers_router
 from app.routers.autofill import router as autofill_router
 from app.routers.email import router as email_router
+from app.routers.memory import router as memory_router
 from app.routers.pageloop import router as pageloop_router
 from app.routers.resume import router as resume_router
 from app.routers.templates import router as templates_router
@@ -42,5 +43,5 @@ def health():
     return {"status": "ok"}
 
 
-for router in (auth_router, resume_router, templates_router, email_router, answers_router, autofill_router, pageloop_router, agents_router):
+for router in (auth_router, resume_router, templates_router, email_router, answers_router, autofill_router, pageloop_router, agents_router, memory_router):
     app.include_router(router)

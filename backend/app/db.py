@@ -84,6 +84,21 @@ class EmailLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class AnswerMemory(Base):
+    """An answer the candidate approved earlier, kept so similar questions can reuse it."""
+    __tablename__ = "answer_memory"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    context: Mapped[str] = mapped_column(String(200), default="")   # company or page it was written for
+    source: Mapped[str] = mapped_column(String(20), default="")     # answers, jobs or forms
+    embedding: Mapped[list] = mapped_column(JSON, default=list)
+    embed_model: Mapped[str] = mapped_column(String(80), default="")
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 @lru_cache(maxsize=4)
 def _engine(url: str):
     if url.startswith("sqlite"):

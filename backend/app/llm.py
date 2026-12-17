@@ -46,6 +46,7 @@ class Usage:
     retries: int = 0
     rate_limited: int = 0       # 429 answers from the provider
     errors: int = 0
+    embed_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
     queued_seconds: float = 0.0  # time spent waiting for a free rate-limit slot
@@ -67,7 +68,7 @@ def reset() -> None:
 def status() -> dict:
     base, _, model = config.llm_settings()
     return {
-        "configured": config.llm_configured(), "model": model, "fast_model": config.llm_fast_model(),
+        "configured": config.llm_configured(), "model": model, "fast_model": config.llm_fast_model(), "embed_model": config.embed_model() if config.embed_configured() else "",
         "rpm": config.llm_rpm(), "cache_seconds": config.llm_cache_seconds(),
         "reasoning_effort": os.environ.get("LLM_REASONING_EFFORT", "").strip(),
         "usage": {**asdict(usage), "queued_seconds": round(usage.queued_seconds, 1)},
@@ -203,3 +204,47 @@ async def chat_json(system: str, user: str, timeout: float = 60.0, tier: str = "
             while len(_cache) > CACHE_ENTRIES:
                 _cache.popitem(last=False)
     return parsed
+
+
+async def embed(texts: list[str], timeout: float = 30.0) -> list[list[float]]:
+    """Vectors for the texts from the provider's OpenAI-compatible /embeddings endpoint (one call for the whole batch)."""
+    base, key, _ = config.llm_settings()
+    if not config.embed_configured():
+        raise HTTPException(503, "Embeddings are not configured. Set EMBED_MODEL (and the AI key) on the backend.")
+    if not texts:
+        return []
+    payload = {"model": config.embed_model(), "input": [text[:2000] for text in texts]}
+    response = None
+    for attempt in range(RETRIES + 1):
+        wait = _reserve()
+        if wait:
+            usage.queued_seconds += wait
+            await _sleep(wait)
+        usage.embed_calls += 1
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.post(base + "/embeddings", headers={"Authorization": f"Bearer {key}"}, json=payload)
+        except httpx.RequestError as exc:
+            usage.errors += 1
+            if attempt == RETRIES:
+                raise HTTPException(503, "Could not reach the embeddings service.") from exc
+            await _sleep(RETRY_WAIT[0])
+            continue
+        if response.status_code in RETRY_STATUS and attempt < RETRIES:
+            usage.retries += 1
+            await _sleep(RETRY_WAIT[0])
+            continue
+        break
+    if response.status_code >= 400:
+        usage.errors += 1
+        usage.last_error = f"embeddings HTTP {response.status_code}"
+        raise HTTPException(502, f"The embeddings service returned an error (HTTP {response.status_code}). Check EMBED_MODEL.")
+    try:
+        rows = sorted(response.json()["data"], key=lambda row: row.get("index", 0))
+        vectors = [[float(x) for x in row["embedding"]] for row in rows]
+    except (ValueError, KeyError, TypeError) as exc:
+        usage.errors += 1
+        raise HTTPException(502, "The embeddings service returned an unreadable answer.") from exc
+    if len(vectors) != len(texts):
+        raise HTTPException(502, "The embeddings service returned the wrong number of vectors.")
+    return vectors
