@@ -38,7 +38,7 @@
       found = optionNodes().filter(node => !before.has(node));
       if (attempt === 3 && !found.length) el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     }
-    return found;
+    return found.length ? found : [...before].filter(visible);   // a menu that stayed open from the scan
   }
   async function closeMenu(el, nodes = []) {
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -100,6 +100,35 @@
     }
     return clean(inputs[0].name);
   }
+
+  /* Upload widgets label their button "Attach"; the real question ("Resume/CV") sits in a nearby heading. */
+  const GENERIC_BUTTON = /^(attach|upload|choose files?|browse|select files?|add file|dropbox|google drive|enter manually|or)$/i;
+  function fileHeading(el) {
+    let node = el.parentElement;
+    for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+      if (node.querySelectorAll("input, select, textarea").length > 3) break;   // too wide: would reach other fields
+      const by = node.getAttribute?.("aria-labelledby");
+      if (by) {
+        const text = clean(by.split(/\s+/).map(id => document.getElementById(id)?.innerText || "").join(" "));
+        if (text && !GENERIC_BUTTON.test(text)) return text;
+      }
+      for (const candidate of node.querySelectorAll('legend, h2, h3, h4, label, [class*="label"], [class*="title"], [id*="label"]')) {
+        const text = textOf(candidate);
+        if (text && text.length <= 80 && !GENERIC_BUTTON.test(text) && !candidate.contains(el)) return text;
+      }
+    }
+    return "";
+  }
+  /* A lone consent checkbox: show the statement around it, not just "Acknowledge/Confirm". */
+  function consentContext(input, label) {
+    let node = input.parentElement;
+    for (let depth = 0; node && depth < 5; depth++, node = node.parentElement) {
+      if (node.querySelectorAll("input, select, textarea").length > 1) break;
+      const text = textOf(node);
+      if (text && text.length > label.length + 15) return text.slice(0, 500);
+    }
+    return "";
+  }
   function formRoot() {
     const forms = [...document.forms].filter(visible);
     const count = form => [...form.elements].filter(el => visible(el) && !["hidden", "submit", "button"].includes(el.type)).length;
@@ -133,7 +162,7 @@
         const question = stripMark(labelFor(el));
         if (!question || question.length > 300) continue;
         const options = await readOptions(el);
-        if (options.length >= 2) add({ question, type: "dropdown", options, required: el.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelFor(el)), custom: true }, [el]);
+        if (options.length >= 1) add({ question, type: "dropdown", options, required: el.getAttribute("aria-required") === "true" || /\*\s*$/.test(labelFor(el)), custom: true }, [el]);
         continue;
       }
       if (el.disabled || el.readOnly || !["file"].includes(el.type) && !visible(el) && !(el.type === "radio" || el.type === "checkbox")) continue;
@@ -150,7 +179,7 @@
         const options = inputs.map(input => labelFor(input) || input.value);
         const groupRequired = inputs.some(input => input.required || input.getAttribute("aria-required") === "true");
         if (type === "checkbox" && inputs.length === 1) {
-          const question = options[0] || groupQuestion(inputs);
+          const question = consentContext(inputs[0], options[0] || "") || options[0] || groupQuestion(inputs);
           add({ question: stripMark(question), type: DECLARATION.test(question) ? "declaration" : "checkbox", options: [stripMark(options[0] || "Yes")], required: groupRequired }, inputs);
         } else {
           const question = groupQuestion(inputs);
@@ -158,7 +187,8 @@
         }
         continue;
       }
-      const question = stripMark(labelFor(el));
+      let question = stripMark(labelFor(el));
+      if (type === "file" && (!question || GENERIC_BUTTON.test(question))) question = stripMark(fileHeading(el)) || question || "File upload";
       if (!question) continue;
       if (el.tagName === "SELECT") {
         const options = [...el.options].filter(option => option.value !== "" && !/^(select|choose|please select|--)/i.test(clean(option.text))).map(option => clean(option.text));
@@ -169,7 +199,7 @@
         add({ question, type: "file", options: [], required }, [el]);
       } else if (el.getAttribute("role") === "combobox") {
         const options = await readOptions(el);   // a short list becomes a real dropdown; long or search-as-you-type lists stay text
-        if (options.length >= 2 && options.length <= 80) add({ question, type: "dropdown", options, required, custom: true }, [el]);
+        if (options.length >= 1 && options.length <= 80) add({ question, type: "dropdown", options, required, custom: true }, [el]);
         else add({ question, type: "text", options: [], required, combobox: true }, [el]);
       } else {
         const kind = { email: "email", tel: "tel", url: "url", number: "number", date: "date", time: "time" }[type] || "text";
