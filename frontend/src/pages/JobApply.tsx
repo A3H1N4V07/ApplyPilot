@@ -3,7 +3,7 @@ import { usePersisted } from "../persist";
 import { api, Field, message, Planned } from "../api";
 import { useApp } from "../context";
 import { AgentPage } from "../components/PageHeader";
-import { CONFIDENCE, STATUS } from "../components/FieldEditor";
+import FillReport, { bannerText, flat, Row, rowsFor } from "../components/FillReport";
 import ResumeCard from "../components/ResumeCard";
 import { extension } from "../extension";
 import { LOOP_FIELDS, runPageLoop } from "../pageLoop";
@@ -11,12 +11,10 @@ import { remember } from "../memory";
 
 type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean; unopened?: string[]; diag?: { tab: string; focused: boolean; page: string; tried: number; opened: number; seconds: number } };
 type ReadBack = { id: string; value: string | string[] };
-type Row = { question: string; type: string; value: string; status: string; confidence?: string; note?: string; left: boolean };
 type Report = { title: string; pages: number; rows: Row[]; stopped: string };
 
 const MAX_PAGES = 6;
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const flat = (value: string | string[] | undefined) => (Array.isArray(value) ? value.join(", ") : String(value ?? "")).trim();
 
 export default function JobApply() {
   const { resume } = useApp();
@@ -89,28 +87,11 @@ export default function JobApply() {
       }
       latest = (await extension<{ read_back: ReadBack[] }>("job_read")).read_back;
       const shown = new Map(latest.map(item => [item.id, flat(item.value)]));
-      const pageRows: Row[] = [];
-      for (const field of scanned.fields) {
-        const plain = byId.get(field.id);
-        const status = plain?.status || "needs_you";
-        const hasValue = !!shown.get(field.id) || fixed.has(field.id);
-        const row: Row = { question: field.question, type: field.type, value: plain?.value === "__resume__" ? "Your saved résumé" : flat(plain?.value), status, confidence: plain?.confidence, left: false };
-        if (field.type === "manual") Object.assign(row, { left: true, note: "Do this one in the tab" });
-        else if (field.type === "declaration") Object.assign(row, { left: true, note: "Read it and tick it yourself" });
-        else if (!hasValue && flat(plain?.value)) Object.assign(row, { left: true, note: "Could not fill this one" });
-        else if (!hasValue && field.required) Object.assign(row, { left: true, note: status === "needs_you" ? "Needs your answer" : "Could not fill this one" });
-        else if (!hasValue && plain?.sensitive) Object.assign(row, { left: true, note: "Personal question: left for you" });
-        else if (!hasValue) continue;   // an optional field with nothing to say
-        else if (status === "ai" && plain?.confidence === "low") row.note = "Check this AI answer";
-        pageRows.push(row);
-      }
+      const pageRows = rowsFor(scanned.fields, byId, shown, fixed);
       rows.push(...pageRows);
 
-      const flagged = pageRows.filter(r => r.note);
       const needYou = pageRows.filter(r => r.left);
-      const items = scanned.fields.filter(f => flagged.some(r => r.question === f.question)).map(f => ({ id: f.id, note: flagged.find(r => r.question === f.question)?.note || "" }));
-      const done = pageRows.length - needYou.length;
-      await extension("job_mark", { items, text: `Filled ${done} field${done === 1 ? "" : "s"}.${needYou.length ? ` ${needYou.length} marked in amber need you.` : ""} Review the whole form, then click Submit yourself.` });
+      await extension("job_mark", { items: pageRows.filter(r => r.note).map(r => ({ id: r.id, note: r.note || "" })), text: bannerText(pageRows, "Review the whole form, then click Submit yourself.") });
       log(needYou.length ? `${needYou.length} field(s) are marked in amber on the page for you` : "Everything on this page is filled");
 
       if (scanned.has_next && !scanned.has_submit) {
@@ -147,10 +128,6 @@ export default function JobApply() {
       .map(r => ({ question: r.question, answer: r.value, context: report.title.slice(0, 120), source: "jobs" as const }))));
   });
 
-  const left = report?.rows.filter(r => r.left) || [];
-  const filled = report?.rows.filter(r => !r.left) || [];
-  const writable = report?.rows.filter(r => ["paragraph", "text"].includes(r.type) && r.status === "ai" && r.value).length || 0;
-
   return <AgentPage id="jobs" description="Paste an application link. The agent opens it in your browser, fills the real form from your résumé, marks anything that needs you, and stops. You check the form in the tab and click Submit yourself.">
     <section>
       <ResumeCard compact />
@@ -162,22 +139,6 @@ export default function JobApply() {
       {activity.length > 0 && <div className="agent-activity"><h3>Agent activity</h3><ol>{activity.map((a, i) => <li key={i}>{a}</li>)}</ol></div>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
-    {report && <section className="review">
-      <h2>Filled in the job tab</h2>
-      <p className="success" role="status">{filled.length} field{filled.length === 1 ? "" : "s"} filled{report.pages > 1 ? ` over ${report.pages} pages` : ""}. Check the form in the tab, then click Submit yourself.</p>
-      {report.stopped && <p className="notice">{report.stopped}</p>}
-      {left.length > 0 && <>
-        <h3>Needs you (marked in amber on the page)</h3>
-        <ul>{left.map((r, i) => <li key={i}>{r.question} <span className="chip needs_you">{r.note}</span></li>)}</ul>
-      </>}
-      <details><summary>What was filled ({filled.length})</summary>
-        <ul>{filled.map((r, i) => <li key={i}><strong>{r.question}</strong>: {r.value.length > 140 ? r.value.slice(0, 140) + "…" : r.value}{" "}
-          <span className={"chip " + r.status}>{STATUS[r.status] || r.status}</span>
-          {r.status === "ai" && r.confidence && <span className={"chip conf-" + r.confidence}>{CONFIDENCE[r.confidence] || r.confidence}</span>}
-          {r.note && <span className="chip needs_you">{r.note}</span>}</li>)}</ul>
-      </details>
-      {writable > 0 && <p className="hint">After you have submitted, you can save your written answers so similar questions start from them next time. Only do this once you are happy with them.{" "}
-        <button className="secondary" disabled={busy || saved > 0} onClick={() => void keepAnswers()}>{saved ? `Saved ${saved}` : "Remember my written answers"}</button></p>}
-    </section>}
+    {report && <FillReport title="Filled in the job tab" rows={report.rows} pages={report.pages} pageWord="page" stopped={report.stopped} busy={busy} saved={saved} onRemember={() => void keepAnswers()} />}
   </AgentPage>;
 }
