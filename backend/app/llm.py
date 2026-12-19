@@ -187,6 +187,8 @@ async def chat_json(system: str, user: str, timeout: float = 60.0, tier: str = "
         usage.errors += 1
         usage.last_error = f"HTTP {response.status_code}"
         log.warning("AI provider error: HTTP %s", response.status_code)
+        if response.status_code >= 500:
+            raise HTTPException(502, f"The AI provider is busy or down (HTTP {response.status_code}). Try again in a minute. If it keeps happening, set LLM_MODEL to a lighter model, for example a Flash-Lite one.")
         raise HTTPException(502, f"The AI provider returned an error (HTTP {response.status_code}). Check LLM_MODEL.")
     try:
         body = response.json()

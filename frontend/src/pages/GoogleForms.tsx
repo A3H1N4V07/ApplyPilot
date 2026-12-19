@@ -51,6 +51,7 @@ export default function GoogleForms() {
     return attachment.current;
   };
   const withAccount = (value: string) => (config?.mode === "google" && user?.email ? accountUrl(value, user.email) : value);
+  const changed = (e: unknown) => /section changed/i.test(message(e));
   const mark = (rows: Row[], text: string) => extension("mark", { items: rows.filter(r => r.note).map(r => ({ id: r.id, note: r.note || "" })), text });
 
   /* The agent loop: for each section, plan answers, fill the real form, then click Next. It marks what needs you on the page
@@ -64,15 +65,33 @@ export default function GoogleForms() {
       const fields = section.questions.map(({ id, question, type, options, required }) => ({ id, question, type, options, required }));
       const plan = fields.length ? await api<{ answers: Planned[]; ai_error: string }>("/v1/autofill/plan", { method: "POST", json: { fields } }) : { answers: [], ai_error: "" };
       if (plan.ai_error) log(plan.ai_error);
-      const byId = new Map(plan.answers.map(a => [a.id, a]));
+      let byId = new Map(plan.answers.map(a => [a.id, a]));
       // Declarations ("I agree…") are never ticked for you, and manual questions stay in the tab.
-      const answers = section.questions.filter(q => !q.manual && !q.declaration && !isEmpty(byId.get(q.id)?.value)).map(q => ({ id: q.id, value: byId.get(q.id)?.value }));
-      const done = await extension("fill", { scan_token: section.scan_token, answers, attachment: await attachmentFor(section.questions) });
+      const answersFor = (sec: Scanned, planned: Map<string, Planned>) => sec.questions.filter(q => !q.manual && !q.declaration && !isEmpty(planned.get(q.id)?.value)).map(q => ({ id: q.id, value: planned.get(q.id)?.value }));
+      let done;
+      try {
+        done = await extension("fill", { scan_token: section.scan_token, answers: answersFor(section, byId), attachment: await attachmentFor(section.questions) });
+      } catch (e) {
+        if (!changed(e)) throw e;
+        // The form moved on while the AI was working (a late-loading option list, say). Read it again and match the answers by question text.
+        log("The form changed while the AI was working; reading the section again");
+        section = await extension("scan");
+        const byQuestion = new Map(plan.answers.map(a => [a.question, a]));
+        byId = new Map(section.questions.flatMap(q => (byQuestion.has(q.question) ? [[q.id, { ...byQuestion.get(q.question)!, id: q.id }] as [string, Planned]] : [])));
+        done = await extension("fill", { scan_token: section.scan_token, answers: answersFor(section, byId), attachment: await attachmentFor(section.questions) });
+      }
       if (done.problems?.length) log("Could not attach automatically: " + done.problems.join("; "));
       const shown = new Map((done.read_back as ReadValue[]).map(r => [r.id, flat(r.value)]));
       const here = rowsFor(section.questions, byId, shown);
 
-      const next = await extension("advance");
+      let next;
+      try { next = await extension("advance"); }
+      catch (e) {
+        if (!changed(e)) throw e;
+        log("The form changed before Next; reading the section again");
+        section = await extension("scan");
+        next = await extension("advance");
+      }
       if (next.status === "needs_input") {
         const names: string[] = next.missing || [];
         for (const name of names) {   // questions Google itself says need an answer
@@ -107,7 +126,7 @@ export default function GoogleForms() {
   const start = () => run(async () => {
     started.current = Date.now(); setActivity([]); setReport(null); setSaved(0);
     const ping = await extension("ping");
-    if ((ping.protocol || 0) < 12) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.5.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
+    if ((ping.protocol || 0) < 13) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.5.1). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     const opened = await extension("open", { url: withAccount(url.trim()) });
     log("Opened the form in your signed-in browser");
     if (opened.needs_sign_in) { setNote("Sign in to Google in the form tab, return to the form, then select Continue from this page."); return; }
