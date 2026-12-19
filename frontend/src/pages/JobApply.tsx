@@ -15,6 +15,7 @@ type Row = { question: string; type: string; value: string; status: string; conf
 type Report = { title: string; pages: number; rows: Row[]; stopped: string };
 
 const MAX_PAGES = 6;
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const flat = (value: string | string[] | undefined) => (Array.isArray(value) ? value.join(", ") : String(value ?? "")).trim();
 
 export default function JobApply() {
@@ -69,7 +70,25 @@ export default function JobApply() {
         log(outcome.fixed ? `Set “${field.question}” in ${outcome.moves} step(s)` : `Could not set “${field.question}” (${outcome.note})`);
       }
 
-      const shown = new Map(filled.read_back.map(item => [item.id, flat(item.value)]));
+      /* Some sites rewrite fields a moment after the résumé upload or on later changes. Read the page again and put back anything that was wiped. */
+      const planned = answers.filter(a => a.value !== "__resume__");
+      let latest = filled.read_back;
+      for (let round = 0; round < 2; round++) {
+        await sleep(2500);
+        latest = (await extension<{ read_back: ReadBack[] }>("job_read")).read_back;
+        const now = new Map(latest.map(item => [item.id, flat(item.value)]));
+        const wiped = planned.filter(a => !now.get(a.id));
+        if (!wiped.length) break;
+        log(`${wiped.length} answer(s) were cleared by the page; filling them again`);
+        const again = await extension<{ failed: string[]; read_back: ReadBack[] }>("job_fill", { scan_id: scanned.scan_id, answers: wiped, attachment: null });
+        latest = again.read_back;
+        for (const id of (again.failed || []).slice(0, LOOP_FIELDS)) {
+          const field = scanned.fields.find(f => f.id === id);
+          if (field && (await runPageLoop(id, field.question, String(byId.get(id)?.value))).fixed) fixed.add(id);
+        }
+      }
+      latest = (await extension<{ read_back: ReadBack[] }>("job_read")).read_back;
+      const shown = new Map(latest.map(item => [item.id, flat(item.value)]));
       const pageRows: Row[] = [];
       for (const field of scanned.fields) {
         const plain = byId.get(field.id);
@@ -116,7 +135,7 @@ export default function JobApply() {
     started.current = Date.now(); setActivity([]); setReport(null); setSaved(0);
     if (!resume?.has_resume) throw Error("Upload your résumé first.");
     const ping = await extension("ping");
-    if ((ping.protocol || 0) < 10) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.4.0). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
+    if ((ping.protocol || 0) < 11) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.4.1). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     await extension("job_open", { url: url.trim() });
     log("Opened the application in a new tab");
     await autopilot();
