@@ -118,9 +118,9 @@ Set `TEST_DATABASE_URL=postgresql://...` to run the backend tests against Postgr
    |---|---|
    | `DATABASE_URL` | Neon connection string |
    | `FERNET_KEY` | output of `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` (keep it; it encrypts Gmail tokens) |
-   | `ALLOWED_ORIGINS`, `FRONTEND_URL` | your Vercel URL, e.g. `https://applypilot.vercel.app` (no trailing slash) |
+   | `ALLOWED_ORIGINS`, `FRONTEND_URL` | your Vercel URL, e.g. `https://applypilot-sandy.vercel.app` (no trailing slash) |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | the same OAuth client |
-   | `GOOGLE_REDIRECT_URI` | `https://YOUR-RENDER-SERVICE.onrender.com/v1/email/gmail/callback` |
+   | `GOOGLE_REDIRECT_URI` | `https://applypilot-api-f13a.onrender.com/v1/email/gmail/callback` |
    | `LLM_API_KEY`, `LLM_MODEL` | your Gemini key and model |
 
    `AUTH_MODE=google` and a random `SESSION_SECRET` are set by the blueprint.
@@ -128,7 +128,7 @@ Set `TEST_DATABASE_URL=postgresql://...` to run the backend tests against Postgr
 4. **Extension for the hosted site**: package it for your Vercel origin and commit the ZIP so the site can serve it:
 
    ```bash
-   python extension/build.py --origin https://applypilot.vercel.app --output frontend/public/applypilot-extension.zip
+   python extension/build.py --origin https://applypilot-sandy.vercel.app --output frontend/public/applypilot-extension.zip
    ```
 
 5. **Frontend (Vercel)**: import the repository, set **Root Directory** to `frontend`, and set `VITE_API_URL` to your Render URL. Deploy.
