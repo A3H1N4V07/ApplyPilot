@@ -108,7 +108,7 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 10, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 11, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
   if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");
@@ -300,6 +300,7 @@ async function handleJob(action, message) {
     if (typeof message.id !== "string" || typeof message.expected !== "string") throw Error("Invalid check.");
     return jobMessage(tab.id, { jobs: "check", id: message.id.slice(0, 20), expected: message.expected.slice(0, 500) });
   }
+  if (action === "job_read") return jobMessage(tab.id, { jobs: "read" });
   if (action === "job_mark") {
     if (!Array.isArray(message.items) || message.items.length > 60) throw Error("Invalid marks.");
     const items = message.items.filter(item => item && typeof item.id === "string" && typeof item.note === "string").map(item => ({ id: item.id.slice(0, 20), note: item.note.slice(0, 160) }));

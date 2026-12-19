@@ -282,7 +282,10 @@
     if (scanId !== current.scanId) throw Error("The page changed since it was scanned. Scan again.");
     const problems = [];
     const failed = [];   // ids the fast path could not fill or confirm: candidates for the page loop
-    for (const { id, value } of answers) {
+    // Upload first: many sites parse an uploaded résumé a moment later and rewrite the fields, which would wipe answers entered before it.
+    const isFile = id => current.fields.get(id)?.type === "file";
+    const ordered = [...answers.filter(a => isFile(a.id)), ...answers.filter(a => !isFile(a.id))];
+    for (const { id, value } of ordered) {
       const field = current.fields.get(id);
       if (!field) continue;
       const [el] = field.elements;
@@ -294,6 +297,7 @@
           el.files = transfer.files;
           el.dispatchEvent(new Event("input", { bubbles: true }));
           el.dispatchEvent(new Event("change", { bubbles: true }));
+          await pause(3000);   // let the page finish its own résumé parsing
         } else if (field.type === "dropdown" && field.custom) {
           const nodes = await openMenu(el);
           const match = bestMatch(nodes, value, optionText);
