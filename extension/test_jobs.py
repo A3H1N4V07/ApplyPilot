@@ -69,7 +69,7 @@ def main():
             def command(action, **data):
                 return page.evaluate("""([id, payload]) => new Promise(resolve => chrome.runtime.sendMessage(id, payload, response => resolve(response || {error: chrome.runtime.lastError?.message})))""", [extension_id, {"action": action, **data}])
 
-            assert command("ping")["protocol"] == 9
+            assert command("ping")["protocol"] == 10
             assert "error" in command("job_open", url="http://insecure.example.test/apply")
             assert command("job_open", url=JOB)["status"] == "opened"
             scanned = command("job_scan")
@@ -116,9 +116,20 @@ def main():
             assert not filled.get("problems"), filled
             read = {item["question"]: item["value"] for item in filled["read_back"]}
             assert read == {**values, "Resume/CV": "maya.pdf", "Cover Letter": "", "Are you legally authorized to work here?": "Yes"}, read
+            marks = command("job_mark", items=[{"id": fields["Cover Letter"]["id"], "note": "Needs you"}, {"id": fields["Why Acme?"]["id"], "note": "Check this AI answer"}, {"id": "nope", "note": "x"}],
+                            text="ApplyPilot filled 12 fields. 2 need you.")
+            assert marks == {"marked": 3}, marks
+            job_page = next(p for p in context.pages if "jobs.example-careers.test" in p.url)
+            seen = job_page.evaluate("""() => ({marked: document.querySelectorAll('[data-applypilot-mark]').length,
+              banner: document.getElementById('applypilot-banner')?.innerText || '', title: document.querySelector('[data-applypilot-mark]')?.title,
+              submitted: /thank|received/i.test(document.body.innerText)})""")
+            assert seen["marked"] == 2 and "2 need you" in seen["banner"] and not seen["submitted"], seen
+            assert "error" in command("job_mark", items="nope")
+            command("job_mark", items=[], text="again")   # marking again replaces the earlier marks and banner
+            assert job_page.evaluate("[document.querySelectorAll('[data-applypilot-mark]').length, document.querySelectorAll('#applypilot-banner').length]") == [0, 1]
             submitted = command("job_submit")
             assert submitted["status"] == "submitted", submitted
-            print(json.dumps({"fields": len(fields), "read_back": True, "submitted": submitted["status"]}))
+            print(json.dumps({"fields": len(fields), "read_back": True, "marks": 2, "submitted": submitted["status"]}))
         finally:
             context.close()
             server.close()

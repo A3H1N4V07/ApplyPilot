@@ -365,6 +365,62 @@
   /* ---- Generic page loop -------------------------------------------------------------------
      The fast path above handles fields it understands. For the rest, the app asks an AI what to do next
      and uses only these primitives: a compact view of the page, three safe actions, and a real check. */
+
+  /* Marks the fields that need the person on the real page, and shows a small banner. The agent never clicks Submit. */
+  const MARK_COLOUR = "#f5a524";
+  function clearMarks() {
+    document.querySelectorAll("[data-applypilot-mark]").forEach(node => {
+      node.style.outline = node.dataset.applypilotOutline || "";
+      node.style.outlineOffset = "";
+      node.removeAttribute("title");
+      delete node.dataset.applypilotMark;
+      delete node.dataset.applypilotOutline;
+    });
+    document.getElementById("applypilot-banner")?.remove();
+  }
+  function markBox(field) {
+    const el = field.elements[0];
+    if (field.type === "radio" || field.type === "checkbox" || field.type === "declaration") return el.closest("fieldset,[role=group],[role=radiogroup]") || el.closest("label") || el.parentElement;
+    if (field.custom || field.combobox) return controlBox(el);
+    if (!visible(el)) return el.closest("label,div") || el.parentElement;   // hidden file inputs: mark their button area
+    return el;
+  }
+  function mark(items, text) {
+    clearMarks();
+    let first = null;
+    for (const { id, note } of items) {
+      const field = current.fields.get(id);
+      const box = field && markBox(field);
+      if (!box) continue;
+      box.dataset.applypilotOutline = box.style.outline || "";
+      box.dataset.applypilotMark = "1";
+      box.style.outline = `3px solid ${MARK_COLOUR}`;
+      box.style.outlineOffset = "2px";
+      box.title = note;
+      first = first || box;
+    }
+    const banner = document.createElement("div");
+    banner.id = "applypilot-banner";
+    banner.setAttribute("role", "status");
+    banner.style.cssText = "position:fixed;top:12px;right:12px;z-index:2147483647;max-width:340px;padding:12px 14px;border-radius:10px;" +
+      "background:#14201c;color:#e8f5ef;border:1px solid #4fd1a5;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)";
+    const title = document.createElement("strong");
+    title.textContent = "ApplyPilot";
+    const body = document.createElement("div");
+    body.textContent = text;
+    body.style.marginTop = "4px";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Dismiss");
+    close.style.cssText = "position:absolute;top:4px;right:8px;background:none;border:0;color:inherit;font-size:18px;cursor:pointer";
+    close.onclick = () => banner.remove();
+    banner.append(title, body, close);
+    document.body.append(banner);
+    first?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    return { marked: items.length };
+  }
+
   const SNAP_SELECTOR = 'input, select, textarea, button, [role="combobox"], [role="listbox"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="radio"], [role="checkbox"], [role="switch"], [role="button"], [aria-haspopup]';
   const POPUP = /^(option|menuitem|menuitemradio|menuitemcheckbox)$/;
   const KEYS = { Enter: "Enter", ArrowDown: "ArrowDown", ArrowUp: "ArrowUp", Escape: "Escape", Tab: "Tab", Space: " " };
@@ -454,6 +510,7 @@
       if (message.jobs === "act") return act(message.kind, message.ref, message.text, message.target);
       if (message.jobs === "check") return check(message.id, message.expected);
       if (message.jobs === "read") return { read_back: readBack(), missing: missing(), captcha: captcha() };
+      if (message.jobs === "mark") return mark(message.items || [], String(message.text || ""));
       if (message.jobs === "next") { click(NEXT); return { status: "clicked" }; }
       if (message.jobs === "submit") {
         const gaps = missing();
