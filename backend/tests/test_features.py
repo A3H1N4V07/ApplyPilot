@@ -6,6 +6,8 @@ import os
 import unittest
 from unittest import mock
 
+from fastapi import HTTPException
+
 import httpx
 from fastapi.testclient import TestClient
 
@@ -286,9 +288,28 @@ class AiTests(unittest.TestCase):
         self.assertEqual(values["f7"], ("Python", "ai"))
         self.assertEqual(values["f8"], ("", "needs_you"))
         self.assertEqual(values["f9"], ("", "needs_you"))
+        flags = {a["id"]: a.get("sensitive", False) for a in result["answers"]}
+        self.assertTrue(flags["f8"] and flags["f9"])   # salary and gender are flagged for the person
+        self.assertFalse(flags["f6"] or flags["f10"])
         self.assertEqual(values["f11"], ("", "confirm"))
         sent_ids = [field["id"] for field in json.loads(call.call_args.args[1].split("<fields>\n")[1].split("\n</fields>")[0])]
         self.assertEqual(sent_ids, ["f6", "f7", "f10"])  # only fields with no profile fact
+
+    def test_autofill_splits_big_pages_into_batches_and_keeps_answers_when_one_fails(self):
+        fields = [{"id": f"q{i}", "question": f"Tell us about topic number {i}", "type": "paragraph"} for i in range(13)]
+
+        async def reply(system, user, **kw):
+            ids = [f["id"] for f in json.loads(user.split("<fields>\n")[1].split("\n</fields>")[0])]
+            if "q6" in ids:   # the second batch times out
+                raise HTTPException(504, "The AI provider took too long to respond. Try again.")
+            return {"answers": [{"id": i, "value": f"answer {i}"} for i in ids]}
+
+        with mock.patch("app.llm.chat_json", side_effect=reply) as call:
+            result = self.client.post("/v1/autofill/plan", json={"fields": fields}).json()
+        self.assertEqual(call.call_count, 3)   # 13 questions, 6 per call
+        done = {a["id"] for a in result["answers"] if a["status"] == "ai"}
+        self.assertEqual(done, {f"q{i}" for i in [0, 1, 2, 3, 4, 5, 12]})
+        self.assertIn("6 of 13 AI answers are missing", result["ai_error"])
 
     def test_autofill_generic_upload_label_is_the_resume_and_options_match_loosely(self):
         fields = [

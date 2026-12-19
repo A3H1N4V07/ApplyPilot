@@ -5,6 +5,7 @@ Everything else is answered in one batched AI call with the full résumé.
 Sensitive personal questions are left for the candidate.
 """
 
+import asyncio
 import json
 import re
 
@@ -131,6 +132,14 @@ def _match_option(field: Field_, value: str) -> str:
     return next((o for o in field.options if o.casefold() == target or target and target in o.casefold()), "")
 
 
+BATCH = 6   # questions per AI call
+
+
+async def _ask(base: str, batch: list[Field_]) -> dict:
+    fields_json = json.dumps([f.model_dump() for f in batch], ensure_ascii=False)
+    return await llm.chat_json(SYSTEM, f"{base}<fields>\n{fields_json}\n</fields>", timeout=45.0, effort="low")
+
+
 @router.post("/plan")
 async def plan(data: PlanInput, user: User = Depends(current_user), session: Session = Depends(get_session)):
     resume = require_resume(session, user)
@@ -154,7 +163,7 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
                 entry.update(value="__resume__", status="resume", confidence="high", source="Your saved résumé file")
                 generic_file_used = generic_file_used or bool(generic)
         elif SENSITIVE.search(field.question):
-            pass  # the candidate answers these personally
+            entry["sensitive"] = True   # the candidate answers these personally, so the page should point at them
         else:
             fact = fact_for(field.question, field.type, profile, user)
             if fact and field.type in TEXT_TYPES:
@@ -167,28 +176,35 @@ async def plan(data: PlanInput, user: User = Depends(current_user), session: Ses
 
     ai_error = ""
     if pending and config.llm_configured():
-        fields_json = json.dumps([f.model_dump() for f in pending], ensure_ascii=False)
         free_text = [f for f in pending if f.type in {"paragraph", "text"}]
         found = await memory.recall(session, user, [f.question for f in free_text])   # past approved answers to similar questions
         for position, hits in found.items():
             results[free_text[position].id]["memory"] = {"question": hits[0].question, "context": hits[0].context, "how": hits[0].how}
         past = memory.as_prompt_block(found, [f.id for f in free_text]) if found else "[]"
-        prompt = (
+        base = (
             f"<resume>\n{resume.text}\n</resume>\n<profile>\n{json.dumps(profile, ensure_ascii=False)}\n</profile>\n"
-            f"<page_text>\n{data.page_text or 'Not provided.'}\n</page_text>\n<past_answers>\n{past}\n</past_answers>\n<fields>\n{fields_json}\n</fields>"
+            f"<page_text>\n{(data.page_text or 'Not provided.')[:4000]}\n</page_text>\n<past_answers>\n{past}\n</past_answers>\n"
         )
-        try:
-            reply = await llm.chat_json(SYSTEM, prompt, timeout=60.0, effort="low")
+        # Small batches run at the same time: shorter answers come back faster, and one slow batch cannot sink the whole page.
+        batches = [pending[i:i + BATCH] for i in range(0, len(pending), BATCH)]
+        replies = await asyncio.gather(*(_ask(base, batch) for batch in batches), return_exceptions=True)
+        known = grounding.source_text(resume.text, profile)
+        missing = 0
+        for batch, reply in zip(batches, replies, strict=True):
+            if isinstance(reply, HTTPException):
+                ai_error, missing = str(reply.detail), missing + len(batch)
+                continue
+            if isinstance(reply, BaseException):
+                raise reply
             by_id = {str(item.get("id")): item for item in reply.get("answers", []) if isinstance(item, dict)}
-            known = grounding.source_text(resume.text, profile)
-            for field in pending:
+            for field in batch:
                 item = by_id.get(field.id, {})
                 value = _clean(field, item.get("value"))
                 if value:
                     quote = grounding.verified_quote(item.get("evidence"), known)
                     results[field.id].update(value=value, status="ai", source=quote, confidence=grounding.rate(item.get("confidence"), quote))
-        except HTTPException as exc:
-            ai_error = str(exc.detail)
+        if missing:
+            ai_error = f"{ai_error} ({missing} of {len(pending)} AI answers are missing.)"
     elif pending:
         ai_error = "AI is not configured, so only profile facts were filled."
     return {"answers": [results[i] for i in ids], "ai_error": ai_error}
