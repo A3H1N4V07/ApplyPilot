@@ -4,7 +4,7 @@ AI agents that handle the busywork of job applications. Upload your résumé onc
 
 | Agent | You give it | It does |
 |---|---|---|
-| **Job applications** | An application link | Opens the form in your browser, reads every field, fills it from your résumé (contact details, education, AI-written answers, résumé upload), and submits after your review. |
+| **Job applications** | An application link | Opens the form in your browser, fills the real page from your résumé (contact details, education, AI-written answers, résumé upload), clicks Next on multi-page forms, marks anything that needs you in amber, and stops. You check the form in the tab and click Submit yourself. |
 | **Google Forms** | A Google Form link | Walks through every section in your signed-in browser, fills answers, and submits after one review screen. |
 | **Email applications** | Recipient, company, role | Picks your template for that role (AI/ML, Backend, Frontend, Full Stack…), fills it in, attaches your résumé and sends it through your Gmail. |
 | **Answer assistant** | Application questions | Writes a ready-to-paste answer to each question from your résumé. |
@@ -162,7 +162,7 @@ A token holder can read your résumé and profile and spend your AI quota, so tr
 
 Retrieval is used in exactly one place, on purpose. Your résumé is one page, so it goes into every prompt whole; searching it would only risk missing something. What does grow without limit is **the answers you have approved before**: after a few dozen applications there are hundreds, each worded a little differently ("Why do you want to join us?", "What motivates you to apply here?"). So that is what gets searched.
 
-- **Saving:** "Remember this answer" in the Answer assistant, or the "Remember my written answers" box that is ticked by default on the Job and Forms review screens. Only real prose is saved: no contact details or links, nothing under about five words, and nothing with an unfinished `[placeholder]`. Everything is stored in your own database and can be deleted on the **Answer memory** page.
+- **Saving:** "Remember this answer" in the Answer assistant, or the "Remember my written answers" box that is ticked by default on the Forms review screen (on the Job agent there is a button after you have submitted, so unreviewed drafts are never saved). Only real prose is saved: no contact details or links, nothing under about five words, and nothing with an unfinished `[placeholder]`. Everything is stored in your own database and can be deleted on the **Answer memory** page.
 - **Retrieval:** a new written question is compared with your saved questions. Keyword ranking (BM25, with light stemming) is fused with embedding similarity by reciprocal rank fusion. A saved answer is only offered when it clears a threshold, so an unrelated question gets nothing rather than a wrong answer. Without `EMBED_MODEL` it uses keywords alone.
 - **Use:** the best matches go into the prompt as data, with the rule that the résumé stays the source of truth. The review screen says when an earlier answer was offered. The résumé-quote check still applies, so a claim that only exists in an old answer is rated "Check this one".
 - **Embedding model:** set `EMBED_MODEL` to an embedding model your provider offers (list them in Google AI Studio, as you did for `LLM_MODEL`). It is called through the provider's OpenAI-compatible `/embeddings` endpoint, one batched call per lookup, and shares the `LLM_RPM` budget.
@@ -212,7 +212,10 @@ Be clear about what this is: a fixed graph with a router, not agents that choose
 
 ## Review before anything is sent
 
-Each agent works through to one review screen, and nothing is submitted or sent until you click the final button: the form is filled first (Job, Google Forms), or the email is written first (Email), then you review and press Submit or Send once.
+Nothing is submitted or sent without you:
+- **Job applications:** the agent fills the real page and never clicks Submit. It marks the fields that need you in amber and shows a banner on the page, and you review the actual form and click Submit yourself. A report in the app lists what was filled, with the same confidence chips as below.
+- **Google Forms:** the form is filled first, you review one screen, then press Submit once.
+- **Email:** the email is written first, you review the preview, then press Send once.
 
 On that screen every AI answer shows how far to trust it:
 - The AI must quote the résumé line that supports its answer. The server checks that the quote really appears in your résumé (plain text matching, no extra AI call). A quote that is not there does not count.
@@ -220,7 +223,7 @@ On that screen every AI answer shows how far to trust it:
 - Facts from your profile (name, email, phone, education) are marked as such and never come from the AI.
 - The Answer assistant shows the same chip and quotes, and lists any `[placeholders]` you still have to fill in.
 
-Sensitive questions (salary, visa, gender, disability and similar) are never answered by the AI. They appear on the review screen for you to answer. A verified quote shows the answer is *supported by* your résumé; it does not prove the answer is right for the question, so read the answers.
+Sensitive questions (salary, visa, gender, disability and similar) are never answered by the AI. On the Job agent they are marked on the page for you; on the other agents they appear on the review screen. A verified quote shows the answer is *supported by* your résumé; it does not prove the answer is right for the question, so read the answers.
 
 ## The page loop
 

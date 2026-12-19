@@ -1,13 +1,13 @@
 import { Field } from "../api";
 
 export type Value = string | string[];
-const STATUS: Record<string, string> = {
+export const STATUS: Record<string, string> = {
   profile: "From your profile", ai: "AI draft: check it", resume: "Your résumé file",
   needs_you: "Needs your answer", manual: "Do this in the form tab", confirm: "Confirm yourself",
 };
 
 export type Meta = { confidence?: string; source?: string; memory?: { question: string; context: string; how: string } };
-const CONFIDENCE: Record<string, string> = { high: "Backed by your résumé", medium: "Partly backed", low: "Check this one" };
+export const CONFIDENCE: Record<string, string> = { high: "Backed by your résumé", medium: "Partly backed", low: "Check this one" };
 
 /* One line above the review list: how many answers deserve a careful look before you submit. */
 export function ReviewSummary({ statuses, metas }: { statuses: Record<string, string>; metas: Record<string, Meta> }) {

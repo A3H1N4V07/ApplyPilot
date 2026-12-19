@@ -50,4 +50,4 @@ export type User = { name: string; email: string; editable_email: boolean };
 export type AuthConfig = { mode: "local" | "google"; google_client_id: string; llm_configured: boolean; gmail_configured: boolean };
 export type Template = { id: string; role: string; name: string; subject: string; body: string };
 export type Field = { id: string; question: string; type: string; options: string[]; required: boolean };
-export type Planned = { id: string; question: string; type: string; value: string | string[]; status: string; confidence?: string; source?: string; memory?: { question: string; context: string; how: string } };
+export type Planned = { sensitive?: boolean; id: string; question: string; type: string; value: string | string[]; status: string; confidence?: string; source?: string; memory?: { question: string; context: string; how: string } };
