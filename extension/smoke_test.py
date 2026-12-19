@@ -111,6 +111,13 @@ def main():
             final = command("advance")
             assert final["status"] == "final" and len(final["sections"]) == 2, final
             assert [item["value"] for item in final["sections"][0]["read_back"]] == ["I built useful tools.", "2027-05-12", "09:30"], final
+            assert command("mark", items=[{"id": "1:0", "note": "Read it and tick it yourself"}, {"id": "bad", "note": "x"}], text="ApplyPilot filled 3 fields. 1 marked in amber needs you.") == {"marked": 1}
+            seen = form_page.evaluate("""() => ({marked: document.querySelectorAll('[data-applypilot-mark]').length, banner: document.getElementById('applypilot-banner')?.innerText || '',
+              title: document.querySelector('[data-applypilot-mark]')?.title, done: location.pathname.includes('formResponse')})""")
+            assert seen["marked"] == 1 and "needs you" in seen["banner"] and seen["title"] == "Read it and tick it yourself" and not seen["done"], seen
+            assert "error" in command("mark", items="nope")
+            command("mark", items=[], text="again")   # marking again replaces the earlier marks and banner
+            assert form_page.evaluate("[document.querySelectorAll('[data-applypilot-mark]').length, document.querySelectorAll('#applypilot-banner').length]") == [0, 1]
             assert command("review")["unresolved"], "required declaration was not flagged"
             reviewed = command("apply_review", answers=[{"id": "0:0", "value": "I built useful tools."}, {"id": "0:1", "value": "2027-05-12"}, {"id": "0:2", "value": "09:30"}, {"id": "1:0", "value": ["I agree"]}], confirm_declarations=True)
             assert reviewed["status"] == "reviewed" and not reviewed["unresolved"], reviewed

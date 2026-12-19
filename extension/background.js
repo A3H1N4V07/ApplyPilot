@@ -108,7 +108,7 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 11, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 12, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
   if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");
@@ -122,6 +122,13 @@ async function handle(message) {
   }
   const session = await state();
   if (!session?.tabId) throw Error("Open a Google Form through ApplyPilot first.");
+  if (action === "mark") {
+    if (!Array.isArray(message.items) || message.items.length > 60) throw Error("Invalid marks.");
+    const items = message.items.filter(item => item && typeof item.id === "string" && /^\d{1,3}:\d{1,3}$/.test(item.id) && typeof item.note === "string").map(item => ({ id: item.id, note: item.note.slice(0, 160) }));
+    const tab = await chrome.tabs.get(session.tabId);
+    await bringForward(tab);
+    return formMessage(session.tabId, "mark", { items, text: typeof message.text === "string" ? message.text.slice(0, 400) : "" });
+  }
   if (action === "scan") {
     const index = session.sections.length;
     const section = await formMessage(session.tabId, "scan", { section_index: index });

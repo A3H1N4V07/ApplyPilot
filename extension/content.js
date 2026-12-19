@@ -256,6 +256,54 @@ async function goBack(sectionIndex) {
   if (!(await changed(before))) throw Error("The form did not return to the previous section.");
   return { section: scan(sectionIndex) };
 }
+
+/* Marks the questions that need the person, and shows a small banner. The agent never clicks Submit. */
+function clearMarks() {
+  document.querySelectorAll("[data-applypilot-mark]").forEach(node => {
+    node.style.outline = node.dataset.applypilotOutline || "";
+    node.style.outlineOffset = "";
+    node.removeAttribute("title");
+    delete node.dataset.applypilotMark;
+    delete node.dataset.applypilotOutline;
+  });
+  document.getElementById("applypilot-banner")?.remove();
+}
+function mark(items, text) {
+  clearMarks();
+  const list = rows();
+  let first = null, marked = 0;
+  for (const { id, note } of items) {
+    const row = list[Number(String(id).split(":")[1])];   // ids are "section:row"; only the visible section can be marked
+    if (!row) continue;
+    row.dataset.applypilotOutline = row.style.outline || "";
+    row.dataset.applypilotMark = "1";
+    row.style.outline = "3px solid #f5a524";
+    row.style.outlineOffset = "2px";
+    row.title = note;
+    first = first || row;
+    marked++;
+  }
+  const banner = document.createElement("div");
+  banner.id = "applypilot-banner";
+  banner.setAttribute("role", "status");
+  banner.style.cssText = "position:fixed;top:12px;right:12px;z-index:2147483647;max-width:340px;padding:12px 14px;border-radius:10px;" +
+    "background:#14201c;color:#e8f5ef;border:1px solid #4fd1a5;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)";
+  const heading = document.createElement("strong");
+  heading.textContent = "ApplyPilot";
+  const body = document.createElement("div");
+  body.textContent = text;
+  body.style.marginTop = "4px";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", "Dismiss");
+  close.style.cssText = "position:absolute;top:4px;right:8px;background:none;border:0;color:inherit;font-size:18px;cursor:pointer";
+  close.onclick = () => banner.remove();
+  banner.append(heading, body, close);
+  document.body.append(banner);
+  first?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  return { marked };
+}
 function submit() {
   if (nav("next").length || nav("submit").length !== 1) throw Error("Final Submit button is missing or ambiguous.");
   const button = nav("submit")[0];
@@ -271,6 +319,7 @@ chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     if (message?.action === "advance") return advance(message.snapshot);
     if (message?.action === "back") return goBack(message.section_index);
     if (message?.action === "submit") return submit();
+    if (message?.action === "mark") return mark(message.items || [], String(message.text || ""));
     throw Error("Unknown form action.");
   })().then(respond, error => respond({ error: error.message || "Form action failed." }));
   return true;
