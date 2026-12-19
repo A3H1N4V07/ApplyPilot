@@ -69,7 +69,7 @@ def main():
             def command(action, **data):
                 return page.evaluate("""([id, payload]) => new Promise(resolve => chrome.runtime.sendMessage(id, payload, response => resolve(response || {error: chrome.runtime.lastError?.message})))""", [extension_id, {"action": action, **data}])
 
-            assert command("ping")["protocol"] == 8
+            assert command("ping")["protocol"] == 9
             assert "error" in command("job_open", url="http://insecure.example.test/apply")
             assert command("job_open", url=JOB)["status"] == "opened"
             scanned = command("job_scan")

@@ -176,23 +176,26 @@
 
   /* Menus that will not open usually mean the page's scripts are still starting. Wait and retry a few times, then stop
      trying (about 6 s at most) so a page that never responds does not cost 2 s per field. The page loop handles the rest. */
-  async function comboReader() {
+  async function comboReader(stats) {
     let alive = false, waits = 0;
     return async el => {
       if (!alive && waits >= 3) return [];
+      stats.tried++;
       let options = await readOptions(el);
       while (!options.length && !alive && waits < 3) {
         await pause(1000 * ++waits);
         options = await readOptions(el);
       }
-      if (options.length) alive = true;
+      if (options.length) { alive = true; stats.opened++; }
       return options;
     };
   }
 
   async function scan() {
     const root = formRoot();
-    const readCombo = await comboReader();
+    const started = Date.now();
+    const stats = { tried: 0, opened: 0 };
+    const readCombo = await comboReader(stats);
     const fields = new Map();
     const questions = [];
     let index = 0;
@@ -259,7 +262,8 @@
     return {
       scan_id: current.scanId, url: location.href, title: document.title.slice(0, 200), fields: questions,
       page_text: clean(document.body.innerText).slice(0, 15000),
-      has_submit: submit, has_next: !submit && buttons(root, NEXT).length > 0, captcha: captcha(), unopened
+      has_submit: submit, has_next: !submit && buttons(root, NEXT).length > 0, captcha: captcha(), unopened,
+      diag: { tab: document.visibilityState, focused: document.hasFocus(), page: document.readyState, tried: stats.tried, opened: stats.opened, seconds: Math.round((Date.now() - started) / 100) / 10 }
     };
   }
 

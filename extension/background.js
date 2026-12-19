@@ -108,7 +108,7 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 8, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 9, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
   if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");
@@ -263,6 +263,13 @@ async function settle(tabId, seconds = 10) {
   }
   return chrome.tabs.get(tabId).catch(() => null);
 }
+/* Hidden tabs have throttled timers and paused animation, which can stop a page's menus from responding. */
+async function bringForward(tab) {
+  if (tab.active) { const win = await chrome.windows.get(tab.windowId).catch(() => null); if (!win || win.focused) return; }
+  await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  await wait(300);
+}
 async function handleJob(action, message) {
   if (action === "job_open") {
     if (typeof message.url !== "string" || !validJobUrl(message.url)) throw Error("Paste the full https:// application link.");
@@ -276,8 +283,9 @@ async function handleJob(action, message) {
     return { status: "closed" };
   }
   const { session, tab } = await jobTab();
-  if (action === "job_scan") return jobMessage(tab.id, { jobs: "scan" });
+  if (action === "job_scan") { await bringForward(tab); return jobMessage(tab.id, { jobs: "scan" }); }
   if (action === "job_fill") {
+    await bringForward(tab);
     if (typeof message.scan_id !== "string" || !Array.isArray(message.answers)) throw Error("Scan the page before filling.");
     const attachment = message.attachment;
     if (attachment && (typeof attachment.base64 !== "string" || attachment.base64.length > 2_800_000 || typeof attachment.name !== "string")) throw Error("Invalid résumé attachment.");

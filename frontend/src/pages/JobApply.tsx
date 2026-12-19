@@ -9,7 +9,7 @@ import { extension } from "../extension";
 import { LOOP_FIELDS, runPageLoop } from "../pageLoop";
 import { remember } from "../memory";
 
-type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean; unopened?: string[] };
+type Scan = { scan_id: string; url: string; title: string; fields: Field[]; page_text: string; has_submit: boolean; has_next: boolean; captcha: boolean; unopened?: string[]; diag?: { tab: string; focused: boolean; page: string; tried: number; opened: number; seconds: number } };
 type Result = { status: string; message?: string; missing?: string[] };
 
 export default function JobApply() {
@@ -35,7 +35,7 @@ export default function JobApply() {
     if (!scanned.fields.length) throw Error("No form fields found. If the site shows an “Apply” button first, click it in the tab, then select Rescan page.");
     const plan = await api<{ answers: Planned[]; ai_error: string }>("/v1/autofill/plan", { method: "POST", json: { fields: scanned.fields, page_text: scanned.page_text } });
     if (plan.ai_error) { log(plan.ai_error); setAiError(plan.ai_error); } else setAiError("");
-    if (scanned.unopened?.length) log(`Could not read the choices for ${scanned.unopened.length} dropdown(s): ${scanned.unopened.join("; ")}. They are shown as text boxes.`);
+    if (scanned.unopened?.length) log(`Could not read the choices for ${scanned.unopened.length} dropdown(s): ${scanned.unopened.join("; ")}. They are shown as text boxes.${scanned.diag ? ` (Job tab ${scanned.diag.tab === "visible" ? "in front" : "in the background"}, page ${scanned.diag.page}, ${scanned.diag.opened} of ${scanned.diag.tried} menus opened, ${scanned.diag.seconds}s.)` : ""}`);
     log(`Prepared answers: ${plan.answers.filter(a => a.status === "profile").length} from your profile, ${plan.answers.filter(a => a.status === "ai").length} AI drafts, ${plan.answers.filter(a => a.status === "needs_you").length} need you`);
     setValues(Object.fromEntries(plan.answers.map(a => [a.id, a.value])));
     setStatuses(Object.fromEntries(plan.answers.map(a => [a.id, a.status])));
@@ -51,7 +51,7 @@ export default function JobApply() {
     started.current = Date.now(); setActivity([]); setScan(null); setResult(null);
     if (!resume?.has_resume) throw Error("Upload your résumé first.");
     const ping = await extension("ping");
-    if ((ping.protocol || 0) < 8) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.3.1). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
+    if ((ping.protocol || 0) < 9) throw Error(`Your ApplyPilot extension is outdated (version ${ping.version || "unknown"}, needs 1.3.2). In chrome://extensions click the reload icon on ApplyPilot, then refresh this page.`);
     await extension("job_open", { url: url.trim() });
     log("Opened the application in a new tab");
     await readPage();
@@ -108,7 +108,7 @@ export default function JobApply() {
       <ResumeCard compact />
       <label htmlFor="job-url">Application link</label>
       <input id="job-url" type="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://job-boards.greenhouse.io/company/jobs/123" />
-      <p className="hint">Works best on Greenhouse, Lever, Ashby and similar single-page forms. Sites that need an account or show a CAPTCHA will ask you to finish in the tab.</p>
+      <p className="hint">Works best on Greenhouse, Lever, Ashby and similar single-page forms. Keep the job tab in front while the agent works. Sites that need an account or show a CAPTCHA will ask you to finish in the tab.</p>
       <p><button disabled={busy || !url.trim() || !resume?.has_resume} onClick={() => void start()}>{busy && !scan ? "Working…" : "Start agent"}</button>
         {" "}<button className="secondary" disabled={busy} onClick={() => void rescan()}>Rescan page</button></p>
       {activity.length > 0 && <div className="agent-activity"><h3>Agent activity</h3><ol>{activity.map((a, i) => <li key={i}>{a}</li>)}</ol></div>}
