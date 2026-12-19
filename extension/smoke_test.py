@@ -102,6 +102,8 @@ def main():
             first = command("scan")
             assert first["questions"][0]["type"] == "paragraph", first
             assert [q["type"] for q in first["questions"]] == ["paragraph", "date", "time"], first
+            # A progress bar appearing (or options and required flags settling) after the scan must not make the fill fail.
+            form_page.evaluate("document.body.insertAdjacentHTML('afterbegin', '<div role=progressbar aria-valuenow=50></div>')")
             assert command("advance")["status"] == "needs_input", "missing required answer was ignored"
             command("fill", scan_token=first["scan_token"], answers=[{"id": "0:0", "value": "I built useful tools."}, {"id": "0:1", "value": "2027-05-12"}, {"id": "0:2", "value": "09:30"}])
             second = command("advance")

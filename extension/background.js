@@ -18,16 +18,16 @@ function validForm(value) {
   try { const url = new URL(value); return url.protocol === "https:" && url.hostname === "docs.google.com" && (FORM.test(url.pathname) || RESPONSE.test(url.pathname)); }
   catch { return false; }
 }
-async function tabReady(id) {
-  const tab = await chrome.tabs.get(id);
-  if (tab.status === "complete") return tab;
+/* Resolves when the tab has finished loading. Listen first and check the status afterwards: checking first misses a tab that
+   completes in between, and the call would then wait out the full timeout. */
+function tabReady(id) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(listener); reject(Error("Form tab is still loading. Wait and scan again.")); }, 20000);
-    const listener = (tabId, change, updated) => {
-      if (tabId !== id || change.status !== "complete") return;
-      clearTimeout(timer); chrome.tabs.onUpdated.removeListener(listener); resolve(updated);
-    };
+    let finished = false;
+    const done = (fn, value) => { if (finished) return; finished = true; clearTimeout(timer); chrome.tabs.onUpdated.removeListener(listener); fn(value); };
+    const timer = setTimeout(() => done(reject, Error("Form tab is still loading. Wait and scan again.")), 20000);
+    const listener = (tabId, change, updated) => { if (tabId === id && change.status === "complete") done(resolve, updated); };
     chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.get(id).then(tab => { if (tab.status === "complete") done(resolve, tab); }, error => done(reject, error));
   });
 }
 /* Where a tab is, for error messages: host and path only, with long ids shortened and no query string. */
@@ -108,7 +108,7 @@ function sameQuestions(a, b) {
 }
 async function handle(message) {
   const action = message?.action;
-  if (action === "ping") return { status: "ready", protocol: 12, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
+  if (action === "ping") return { status: "ready", protocol: 13, features: ["google_forms", "jobs"], version: chrome.runtime.getManifest().version };
   if (typeof action === "string" && action.startsWith("job_")) return handleJob(action, message);
   if (action === "open") {
     if (typeof message.url !== "string" || !validInput(message.url)) throw Error("Enter a direct Google Forms responder link.");

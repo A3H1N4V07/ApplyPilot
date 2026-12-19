@@ -108,10 +108,10 @@ function readBack(snapshot) {
     value: valueOf(currentRows[Number(q.id.split(":")[1])], q.type)
   }));
 }
-function sameQuestions(a, b) {
-  return a.length === b.length && a.every((q, i) =>
-    q.id === b[i].id && q.question === b[i].question && q.type === b[i].type &&
-    q.required === b[i].required && JSON.stringify(q.options) === JSON.stringify(b[i].options));
+/* The same questions of the same kind in the same order. Option lists, required flags and the progress bar can settle a moment
+   after the page loads (or while the AI is working), so they are not compared: answers are still checked against the live page. */
+function sameLayout(a, b) {
+  return a.length === b.length && a.every((q, i) => q.question === b[i].question && q.type === b[i].type);
 }
 function setNative(field, value) {
   const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -162,7 +162,7 @@ async function attachFile(row, question, attachment) {
 }
 async function fill(snapshot, answers, confirmDeclarations = false, attachment = null) {
   const current = scan(snapshot.section_index);
-  if (current.signature !== snapshot.signature || !sameQuestions(current.questions, snapshot.questions)) throw Error("The section changed. Scan it again.");
+  if (!sameLayout(current.questions, snapshot.questions)) throw Error("The section changed. Scan it again.");
   if (!Array.isArray(answers)) throw Error("Invalid answers.");
   const byId = new Map(snapshot.questions.map(q => [q.id, q]));
   const tasks = [];
@@ -237,7 +237,7 @@ async function changed(before, timeoutMs = 12000) {
   });
 }
 async function advance(snapshot) {
-  if (!sameQuestions(scan(snapshot.section_index).questions, snapshot.questions)) throw Error("The section changed. Scan it again.");
+  if (!sameLayout(scan(snapshot.section_index).questions, snapshot.questions)) throw Error("The section changed. Scan it again.");
   const next = nav("next");
   if (next.length !== 1) return { status: "final", read_back: readBack(snapshot) };
   const absent = missing(snapshot);
